@@ -9,10 +9,26 @@ git clone <this repo> ~/ai
 ~/ai/install.sh
 ```
 
-`install.sh` symlinks `CLAUDE.md` and each folder in `skills/` into `~/.claude`, `~/.claude-work` if it
-exists, and `$CLAUDE_CONFIG_DIR` if set. Any existing file or folder that isn't a symlink is moved to `~/.ai-backup/<timestamp>/` first.
-Edits in the repo apply right away, so on another machine you only need `git pull`.
-Run `install.sh` again after adding a new skill.
+`install.sh` symlinks `CLAUDE.md` and each folder in `skills/` into every Claude Code config directory:
+`~/.claude`, `~/.claude-work` (the `claude-work` profile) if it exists, and `$CLAUDE_CONFIG_DIR` if set. It
+also links the skills into `~/.agents/skills` for other agents, and runs `bun install` in every skill that
+has a `bun.lock`. Any existing file or folder that isn't a symlink is moved to `~/.ai-backup/<timestamp>/`
+first. It is safe to run again at any time.
+
+Edits to an existing skill or to `CLAUDE.md` apply right away through the symlinks, so on another machine
+you only need `git pull`.
+
+## Adding a skill
+
+1. Create `skills/<name>/` with a `SKILL.md` (frontmatter with `name` and `description`).
+2. Run `~/ai/install.sh`. A new folder is not linked anywhere until you do, so the skill shows up in
+   neither `claude` nor `claude-work` before this step.
+3. Start a new Claude Code session. Sessions that are already open keep their old skill list.
+4. Commit and push. On other machines: `git pull`, then `~/ai/install.sh` again, because the new folder
+   needs its own link there too.
+
+If a skill is missing in one profile only, check that its link exists in that profile's `skills/` folder
+(`ls -la ~/.claude-work/skills`) and run `install.sh` again.
 
 ## Skills
 
@@ -22,10 +38,11 @@ Only my own skills live here. Third-party skills are installed separately and ar
 - `visual-walkthrough`: the agent walks me through a design or prototype on a flow canvas; I annotate the
   screens and send the feedback back. See its README.
 
-### visual-review setup on a new machine
+### Setup on a new machine
 
-- Needs `bun` and `git`. `install.sh` installs its dependencies.
-- PR reviews need `~/.config/visual-review/.env` (see `.env.example`). Local reviews work without it.
-- `visual-walkthrough` needs only `bun`.
-- The Exposure font is licensed, so it's gitignored. Copy `exposure-*.woff2` from `creative-portfolio/src/app/(frontend)/fonts/` into
-  `skills/visual-review/src/fonts/` (create the folder) by hand.
+- Both skills need `bun`; `visual-review` also needs `git`. `install.sh` installs their dependencies.
+- `visual-review` PR reviews need `~/.config/visual-review/.env` (see its `.env.example`). Local reviews
+  work without it. `visual-walkthrough` needs no configuration.
+- The Exposure font is licensed, so it's gitignored. Both UIs use an installed Exposure VAR first.
+  Without it, copy `exposure-*.woff2` from `creative-portfolio/src/app/(frontend)/fonts/` into
+  `skills/visual-review/src/fonts/` and `skills/visual-walkthrough/src/fonts/` (create the folders) by hand.
