@@ -1,35 +1,53 @@
 import { useEffect, useRef, useState } from "react";
-import { letter, type Feedback, type Mark, type SessionInfo } from "../../shared/walkthrough";
-import { imageUrl } from "../lib/api";
+import { letter, type Feedback, type Mark, type Question, type Response } from "../../shared/walkthrough";
+import { imageUrl, type View } from "../lib/api";
 import { ICONS } from "../lib/dot-icons";
 import type { Size } from "../lib/layout";
 import { Markdown } from "../lib/markdown";
-import { Composer } from "./Composer";
+import { Composer, type Kind } from "./Composer";
 import { DotIcon } from "./DotIcon";
 import { Stage, type Hot, type Tool } from "./Stage";
+import { EarlierRounds, markLabel, QuestionThread, type EarlierRound } from "./Thread";
+
+type Spot = { mark?: Mark; note?: number };
 
 interface ScreenViewProps {
-  session: SessionInfo;
+  session: View;
   index: number;
   size: Size;
   /** The comments on this screen, in order. */
   feedback: Feedback[];
+  /** The questions asked right away on this screen, in order. */
+  questions: Question[];
+  /** This screen in earlier rounds, and the agent's responses to that feedback. */
+  earlier: EarlierRound[];
+  responses: Map<string, Response>;
   open: boolean;
-  onAdd(input: { body: string; mark?: Mark; note?: number }): void;
+  onAdd(input: Spot & { body: string; kind: Kind }): void;
+  onAsk(input: Spot & { body: string }): Promise<void>;
+  onFollowUp(questionId: string, body: string): Promise<void>;
   onEdit(id: string, body: string): void;
   onRemove(id: string): void;
   onGo(screenId: string): void;
 }
 
-function markLabel(item: Feedback) {
-  if (item.mark?.kind === "pin") return "pin";
-  if (item.mark?.kind === "box") return "region";
-  if (item.mark?.kind === "draw") return "drawing";
-  return item.note !== undefined ? `on note ${letter(item.note)}` : "whole screen";
-}
-
 /** One screen: the screenshot to comment on, and beside it the agent's description, notes and your feedback. */
-export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit, onRemove, onGo }: ScreenViewProps) {
+export function ScreenView({
+  session,
+  index,
+  size,
+  feedback,
+  questions,
+  earlier,
+  responses,
+  open,
+  onAdd,
+  onAsk,
+  onFollowUp,
+  onEdit,
+  onRemove,
+  onGo,
+}: ScreenViewProps) {
   const screen = session.screens[index];
   const [tool, setTool] = useState<Tool>("comment");
   const [fit, setFit] = useState(size.h / size.w < 2.2);
@@ -61,7 +79,7 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
   // Hovering a marker on the screenshot brings its card into view in the panel.
   useEffect(() => {
     if (!hot) return;
-    const key = hot.kind === "note" ? `note-${hot.index}` : `mine-${hot.id}`;
+    const key = hot.kind === "note" ? `note-${hot.index}` : `${hot.kind}-${hot.id}`;
     panel.current?.querySelector(`[data-key="${key}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [hot]);
 
@@ -98,7 +116,7 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
               ? tool === "comment"
                 ? "Click to pin a comment · drag to mark an area"
                 : "Draw around what you mean"
-              : "Sent to the agent"}
+              : "Read only"}
           </span>
           <span className="spacer" />
           {notes.length > 0 && (
@@ -112,7 +130,7 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
         </div>
         <div className="stage-scroll">
           <Stage
-            src={imageUrl(session.id, index)}
+            src={imageUrl(session, index)}
             size={size}
             fit={fit}
             tool={tool}
@@ -120,9 +138,11 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
             notes={notes}
             showNotes={showNotes}
             feedback={feedback}
+            questions={questions}
             hot={hot}
             onHot={setHot}
-            onAdd={(mark, body) => onAdd({ mark, body })}
+            onAdd={(mark, body, kind) => onAdd({ mark, body, kind })}
+            onAsk={(mark, body) => onAsk({ mark, body })}
           />
         </div>
       </section>
@@ -164,8 +184,12 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
                       <Composer
                         placeholder={`Your question or feedback on note ${letter(noteIndex)}…`}
                         onCancel={() => setReplying(null)}
-                        onSave={(body) => {
-                          onAdd({ body, note: noteIndex });
+                        onSave={(body, kind) => {
+                          onAdd({ body, kind, note: noteIndex });
+                          setReplying(null);
+                        }}
+                        onAsk={async (body) => {
+                          await onAsk({ body, note: noteIndex });
                           setReplying(null);
                         }}
                       />
@@ -240,7 +264,10 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
                   <>
                     <p className="draft-body">{item.body}</p>
                     <span className="note-actions">
-                      <span className="label">{markLabel(item)}</span>
+                      <span className="label">
+                        {item.kind === "question" && "question · "}
+                        {markLabel(item)}
+                      </span>
                       {open && (
                         <>
                           <button type="button" className="link-button" onClick={() => setEditing(item.id)}>
@@ -264,9 +291,35 @@ export function ScreenView({ session, index, size, feedback, open, onAdd, onEdit
             key={screen.id}
             autoFocus={false}
             placeholder="A question or feedback on the whole screen…"
-            onSave={(body) => onAdd({ body })}
+            onSave={(body, kind) => onAdd({ body, kind })}
+            onAsk={(body) => onAsk({ body })}
           />
         )}
+
+        {questions.length > 0 && (
+          <>
+            <h2 className="section-title">Questions ({questions.length})</h2>
+            <ul className="note-list">
+              {questions.map((question, questionIndex) => (
+                <li
+                  key={question.id}
+                  data-key={`question-${question.id}`}
+                  className={`note mine${hot?.kind === "question" && hot.id === question.id ? " hot" : ""}`}
+                  onPointerEnter={() => setHot({ kind: "question", id: question.id })}
+                  onPointerLeave={() => setHot(null)}
+                  onClick={() => reveal(`question-${question.id}`)}
+                >
+                  <span className="chip question">Q{questionIndex + 1}</span>
+                  <div className="note-main">
+                    <QuestionThread question={question} open={open} onFollowUp={(body) => onFollowUp(question.id, body)} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        <EarlierRounds rounds={earlier} responses={responses} />
 
         <div className="panel-nav">
           <button type="button" className="button" disabled={!previous} onClick={() => previous && onGo(previous.id)} title="Previous step (←)">

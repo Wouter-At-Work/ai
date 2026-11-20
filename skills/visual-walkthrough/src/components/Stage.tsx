@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { bounds, letter, type AgentNote, type Feedback, type Mark } from "../../shared/walkthrough";
+import { bounds, letter, type AgentNote, type Feedback, type Mark, type Question } from "../../shared/walkthrough";
 import type { Size } from "../lib/layout";
-import { Composer } from "./Composer";
+import { Composer, type Kind } from "./Composer";
 
 export type Tool = "comment" | "draw";
 
-/** Which marker is highlighted: one of the agent's notes or one of the user's comments. */
-export type Hot = { kind: "note"; index: number } | { kind: "mine"; id: string } | null;
+/** Which marker is highlighted: one of the agent's notes, one of the user's comments or questions. */
+export type Hot = { kind: "note"; index: number } | { kind: "mine" | "question"; id: string } | null;
 
 interface StageProps {
   src: string;
@@ -19,9 +19,12 @@ interface StageProps {
   showNotes: boolean;
   /** Every comment on this screen, in order; a comment's number is its place in this list. */
   feedback: Feedback[];
+  /** The questions asked right away on this screen, shown Q1, Q2… */
+  questions: Question[];
   hot: Hot;
   onHot(hot: Hot): void;
-  onAdd(mark: Mark, body: string): void;
+  onAdd(mark: Mark, body: string, kind: Kind): void;
+  onAsk(mark: Mark, body: string): Promise<void>;
 }
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -50,7 +53,7 @@ const path = (points: [number, number][], size: Size) =>
  * A screenshot you can comment on. With the comment tool, click for a pin or drag for a region;
  * with the draw tool, draw around something. A comment box opens on the new mark.
  */
-export function Stage({ src, size, fit, tool, open, notes, showNotes, feedback, hot, onHot, onAdd }: StageProps) {
+export function Stage({ src, size, fit, tool, open, notes, showNotes, feedback, questions, hot, onHot, onAdd, onAsk }: StageProps) {
   const overlay = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
@@ -118,10 +121,14 @@ export function Stage({ src, size, fit, tool, open, notes, showNotes, feedback, 
   const pendingBox = pending && bounds(pending);
   const below = pendingBox ? pendingBox.y + pendingBox.h < 0.7 : true;
   const left = pendingBox ? pendingBox.x < 0.55 : true;
+  const marked = [
+    ...feedback.map((item, index) => ({ item, kind: "mine" as const, label: String(index + 1) })),
+    ...questions.map((item, index) => ({ item, kind: "question" as const, label: `Q${index + 1}` })),
+  ];
   const strokes = [
-    ...feedback.flatMap((item) => (item.mark?.kind === "draw" ? [{ id: item.id, points: item.mark.points }] : [])),
-    ...(pending?.kind === "draw" ? [{ id: "pending", points: pending.points }] : []),
-    ...(stroke ? [{ id: "live", points: stroke }] : []),
+    ...marked.flatMap(({ item, kind }) => (item.mark?.kind === "draw" ? [{ id: item.id, kind, points: item.mark.points }] : [])),
+    ...(pending?.kind === "draw" ? [{ id: "pending", kind: "mine" as const, points: pending.points }] : []),
+    ...(stroke ? [{ id: "live", kind: "mine" as const, points: stroke }] : []),
   ];
 
   return (
@@ -167,36 +174,32 @@ export function Stage({ src, size, fit, tool, open, notes, showNotes, feedback, 
 
         {strokes.length > 0 && (
           <svg className="strokes" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none">
-            {strokes.map(({ id, points }) => (
-              <path
-                key={id}
-                d={path(points, size)}
-                className={hot?.kind === "mine" && hot.id === id ? "hot" : undefined}
-              />
+            {strokes.map(({ id, kind, points }) => (
+              <path key={id} d={path(points, size)} className={`${kind}${hot && hot.kind !== "note" && hot.kind === kind && hot.id === id ? " hot" : ""}`} />
             ))}
           </svg>
         )}
 
-        {feedback.map((item, index) => {
+        {marked.map(({ item, kind, label }) => {
           if (!item.mark) return null;
-          const isHot = hot?.kind === "mine" && hot.id === item.id;
+          const isHot = hot?.kind === kind && hot.id === item.id;
           const chip = chipAt(item.mark);
           return (
             <div key={item.id}>
               {item.mark.kind === "box" && (
-                <div className={`region mine${isHot ? " hot" : ""}`} style={boxStyle(item.mark)} />
+                <div className={`region ${kind}${isHot ? " hot" : ""}`} style={boxStyle(item.mark)} />
               )}
               <button
                 type="button"
-                data-marker={`mine-${item.id}`}
-                className={`marker mine${isHot ? " hot" : ""}`}
+                data-marker={`${kind}-${item.id}`}
+                className={`marker ${kind}${isHot ? " hot" : ""}`}
                 style={{ left: percent(chip.x), top: percent(chip.y) }}
-                title={item.body}
-                onPointerEnter={() => onHot({ kind: "mine", id: item.id })}
+                title={"body" in item ? item.body : item.messages[0]?.body}
+                onPointerEnter={() => onHot({ kind, id: item.id })}
                 onPointerLeave={() => onHot(null)}
-                onClick={() => onHot({ kind: "mine", id: item.id })}
+                onClick={() => onHot({ kind, id: item.id })}
               >
-                {index + 1}
+                {label}
               </button>
             </div>
           );
@@ -228,9 +231,14 @@ export function Stage({ src, size, fit, tool, open, notes, showNotes, feedback, 
                   setPending(null);
                   dirty.current = false;
                 }}
-                onSave={(body) => {
-                  onAdd(pending, body);
+                onSave={(body, kind) => {
+                  onAdd(pending, body, kind);
                   setPending(null);
+                }}
+                onAsk={async (body) => {
+                  await onAsk(pending, body);
+                  setPending(null);
+                  dirty.current = false;
                 }}
               />
             </div>

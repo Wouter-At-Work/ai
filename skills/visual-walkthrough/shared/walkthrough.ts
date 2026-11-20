@@ -29,14 +29,62 @@ export interface Link {
   label?: string;
 }
 
-export interface SessionInfo {
+/** The agent's answer, in a later round, to one piece of feedback. */
+export interface Response {
+  feedbackId: string;
+  body: string;
+  status: "done" | "wontfix" | "question";
+}
+
+/** One message in a question's thread. */
+export interface Message {
+  from: "user" | "agent";
+  body: string;
+  at: string;
+}
+
+/** A question the user asked right away, while going through the screens. */
+export interface Question {
   id: string;
-  createdAt: string;
-  status: "open" | "submitted";
+  screenId: string;
+  mark?: Mark;
+  note?: number;
+  /** Natural pixel size of the screenshot it was asked on. */
+  size?: { w: number; h: number };
+  /** The question, the agent's answers and any follow-ups, in order. */
+  messages: Message[];
+  /** How many of the user's messages the agent has been given. */
+  delivered: number;
+  /** The screenshot with the question's mark drawn on it. */
+  image?: string;
+}
+
+/** One pass through the walkthrough: the agent's screens, and what the user said about them. */
+export interface Round {
+  number: number;
+  uploadedAt: string;
   title: string;
   description?: string;
   screens: Screen[];
   links: Link[];
+  /** The agent's answers to feedback from earlier rounds. */
+  responses: Response[];
+  feedback: Feedback[];
+  questions: Question[];
+  viewed: string[];
+  summary?: string;
+  submittedAt?: string;
+}
+
+/** `open`: the user is on the latest round. `submitted`: waiting for the agent's next round. `done`: closed. */
+export type Status = "open" | "submitted" | "done";
+
+export interface SessionInfo {
+  id: string;
+  createdAt: string;
+  status: Status;
+  title: string;
+  rounds: Round[];
 }
 
 export type Mark =
@@ -49,12 +97,16 @@ export interface Feedback {
   id: string;
   screenId: string;
   body: string;
+  /** A question kept for the end of the round; feedback when absent. */
+  kind?: "question";
   mark?: Mark;
   note?: number;
 }
 
 export interface Submission {
   dismissed?: boolean;
+  /** The user pressed Done: this is the last round. */
+  final?: boolean;
   summary: string;
   feedback: Feedback[];
   /** Natural pixel size of each screenshot, by screen id. */
@@ -63,10 +115,15 @@ export interface Submission {
   images: Record<string, string>;
 }
 
-export interface SessionResult {
+/** What a waiting launcher gets: new questions, a sent round, or the end of the walkthrough. */
+export interface WaitResult {
+  kind: "questions" | "round" | "done";
+  round: number;
   markdown: string;
-  submittedAt: string;
 }
+
+/** True when the agent still has to answer the question's last message. */
+export const waiting = (question: Question) => question.messages.at(-1)?.from === "user";
 
 export const letter = (index: number): string =>
   index < 26 ? String.fromCharCode(65 + index) : `${letter(Math.floor(index / 26) - 1)}${letter(index % 26)}`;
@@ -118,34 +175,50 @@ function noteAt(mark: Mark, notes: AgentNote[]): number {
   );
 }
 
+/** Where a comment sits, in words, and which of the agent's notes it is on. */
+function heading(item: { mark?: Mark; note?: number }, notes: AgentNote[], size?: { w: number; h: number }) {
+  if (item.mark) {
+    const on = noteAt(item.mark, notes);
+    return where(item.mark, size) + (on >= 0 ? `, on your annotation ${noteName(notes, on)}` : "");
+  }
+  return item.note !== undefined ? `On your annotation ${noteName(notes, item.note)}` : "Whole screen";
+}
+
+const quote = (message: Message) => `- **${message.from === "user" ? "User" : "You"}:** ${message.body.trim().replace(/\n/g, "\n  ")}`;
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
 /**
- * Renders the user's feedback as the Markdown the agent receives.
+ * Renders a sent round as the Markdown the agent receives: the user's feedback, and the questions
+ * and answers, per screen.
  * @param imagePaths where the annotated screenshots were written, by screen id
- * @example formatFeedback(session, { summary: "Nice", feedback: [], sizes: {}, images: {} }, {}) // → "# Visual walkthrough: …"
+ * @example formatFeedback(round, { summary: "Nice", feedback: [], sizes: {}, images: {} }, {}) // → "# Visual walkthrough: …"
  */
-export function formatFeedback(
-  session: SessionInfo,
-  submission: Submission,
-  imagePaths: Record<string, string>,
-): string {
-  const out = [`# Visual walkthrough: ${session.title}`, ""];
+export function formatFeedback(round: Round, submission: Submission, imagePaths: Record<string, string>): string {
+  const out = [`# Visual walkthrough: ${round.title}, round ${round.number}${submission.final ? " (done)" : ""}`, ""];
   if (submission.dismissed) {
     out.push("**Dismissed.** The user closed the walkthrough without feedback. Make no changes.");
     return out.join("\n") + "\n";
   }
   const { feedback } = submission;
-  const screens = session.screens.filter((screen) => feedback.some((item) => item.screenId === screen.id));
+  const questions = round.questions;
+  const screens = round.screens.filter(
+    (screen) => feedback.some((item) => item.screenId === screen.id) || questions.some((q) => q.screenId === screen.id),
+  );
+  if (submission.final) {
+    out.push("**The user marked the walkthrough done.** This was the last round: act on what is below, then stop.", "");
+  }
   if (feedback.length === 0) {
     out.push("**No comments on the screens.** The user went through the walkthrough and pinned nothing.");
   } else {
     out.push(
-      `**${feedback.length} comment${feedback.length === 1 ? "" : "s"} on ${screens.length} screen${screens.length === 1 ? "" : "s"}.** Answer every question and act on every piece of feedback below. Positions are measured on the screenshot you supplied for that screen.`,
+      `**${plural(feedback.length, "comment")} on ${plural(new Set(feedback.map((item) => item.screenId)).size, "screen")}.** Answer every question and act on every piece of feedback below. Positions are measured on the screenshot you supplied for that screen.`,
     );
   }
   if (submission.summary.trim()) out.push("", "## Overall", "", submission.summary.trim());
 
   for (const screen of screens) {
-    const step = session.screens.indexOf(screen) + 1;
+    const step = round.screens.indexOf(screen) + 1;
     const notes = screen.annotations ?? [];
     out.push("", `## Step ${step}: ${screen.title} (\`${screen.id}\`)`);
     if (imagePaths[screen.id]) {
@@ -157,15 +230,51 @@ export function formatFeedback(
     feedback
       .filter((item) => item.screenId === screen.id)
       .forEach((item, index) => {
-        let heading = "Whole screen";
-        if (item.mark) {
-          const on = noteAt(item.mark, notes);
-          heading = where(item.mark, submission.sizes[screen.id]) + (on >= 0 ? `, on your annotation ${noteName(notes, on)}` : "");
-        } else if (item.note !== undefined) {
-          heading = `On your annotation ${noteName(notes, item.note)}`;
-        }
-        out.push("", `### ${step}.${index + 1} ${heading}`, "", item.body.trim());
+        const body = (item.kind === "question" ? "**Question:** " : "") + item.body.trim();
+        out.push("", `### ${step}.${index + 1} ${heading(item, notes, submission.sizes[screen.id])} · \`${item.id}\``, "", body);
       });
+    const asked = questions.filter((question) => question.screenId === screen.id);
+    if (asked.length > 0) {
+      out.push("", "### Questions and answers");
+      asked.forEach((question, index) => {
+        out.push("", `**Q${index + 1}** · ${heading(question, notes, question.size)}${question.image ? ` · \`${question.image}\`` : ""}`);
+        out.push(...question.messages.map(quote));
+        if (waiting(question)) out.push("- *Not answered yet: answer it in this round's changes or summary.*");
+      });
+    }
+  }
+  return out.join("\n") + "\n";
+}
+
+/** The index of the first of the user's messages the agent has not been given. */
+function firstNew(question: Question) {
+  let users = 0;
+  const index = question.messages.findIndex((message) => message.from === "user" && users++ === question.delivered);
+  return index < 0 ? question.messages.length : index;
+}
+
+/**
+ * Renders the questions the user just asked, for the agent to answer right away.
+ * @param questions the questions with messages the agent has not been given yet
+ */
+export function formatQuestions(round: Round, questions: Question[]): string {
+  const out = [
+    `# Questions from the walkthrough: ${round.title}`,
+    "",
+    `The user asked ${plural(questions.length, "question")} on round ${round.number} and is waiting in the browser for the answer.`,
+  ];
+  for (const question of questions) {
+    const step = round.screens.findIndex((screen) => screen.id === question.screenId) + 1;
+    const screen = round.screens[step - 1];
+    const notes = screen?.annotations ?? [];
+    out.push("", `## Step ${step}: ${screen?.title ?? question.screenId} (\`${question.screenId}\`), question \`${question.id}\``);
+    out.push("", `${heading(question, notes, question.size)}.`);
+    if (question.image) out.push(`Annotated screenshot: \`${question.image}\`. Read it first: the red mark is where the question is.`);
+    const start = firstNew(question);
+    const earlier = question.messages.slice(0, start);
+    const asked = question.messages.slice(start).filter((message) => message.from === "user");
+    if (earlier.length > 0) out.push("", "Earlier in this thread:", ...earlier.map(quote));
+    out.push("", `**${earlier.length > 0 ? "Follow-up" : "Question"}:** ${asked.map((m) => m.body.trim()).join("\n\n")}`);
   }
   return out.join("\n") + "\n";
 }

@@ -1,19 +1,21 @@
 import { useEffect, useRef } from "react";
-import type { SessionInfo } from "../../shared/walkthrough";
+import type { View } from "../lib/api";
 import { ICONS } from "../lib/dot-icons";
 import { Markdown } from "../lib/markdown";
 import { DotIcon } from "./DotIcon";
 
 interface StepListProps {
-  session: SessionInfo;
+  session: View;
   currentId: string;
   viewed: Set<string>;
   counts: Record<string, number>;
+  /** Questions asked right away, per screen: how many still wait for the agent, how many are answered. */
+  asked: Record<string, { waiting: number; answered: number }>;
   onSelect(screenId: string): void;
 }
 
 /** The walkthrough in order: every screen as a step, with what you have seen and commented on. */
-export function StepList({ session, currentId, viewed, counts, onSelect }: StepListProps) {
+export function StepList({ session, currentId, viewed, counts, asked, onSelect }: StepListProps) {
   const list = useRef<HTMLUListElement>(null);
   const seen = session.screens.filter((screen) => viewed.has(screen.id)).length;
 
@@ -47,6 +49,14 @@ export function StepList({ session, currentId, viewed, counts, onSelect }: StepL
                 <span className="comment-count mine">
                   <DotIcon icon={ICONS.comment} />
                   {counts[screen.id]}
+                </span>
+              )}
+              {asked[screen.id] && (
+                <span
+                  className={`comment-count question${asked[screen.id]?.waiting ? " waiting" : ""}`}
+                  title={`${asked[screen.id]?.waiting} waiting for the agent, ${asked[screen.id]?.answered} answered`}
+                >
+                  Q{asked[screen.id]?.waiting || asked[screen.id]?.answered}
                 </span>
               )}
             </button>

@@ -11,13 +11,21 @@ you give feedback by annotating the screens.
 - **Screen**: one screenshot at a time with the agent's description and its
   lettered notes (A, B, C…) pinned to the picture.
 - **Annotate**: click for a pin, drag for a region, or draw around something.
-  Each mark takes a question or feedback. You can also comment on one of the
+  Each mark takes feedback or a question. You can also comment on one of the
   agent's notes or on the whole screen.
-- **Send to agent** lists everything you wrote per screen, takes an overall
-  comment, and hands it to the waiting agent as Markdown, with copies of the
-  screenshots that have your marks drawn on them.
-- Your comments and viewed steps are kept in the browser until you send, so a
-  reload loses nothing.
+- **Ask now**: a question can go to the agent right away. Its answer shows up
+  under the question (the page checks every 3 seconds while you wait), and you
+  can ask a follow-up in the same thread. The step list marks screens with
+  open (bold) and answered questions.
+- **Rounds**: **Send round N** lists everything you wrote per screen, takes an
+  overall comment, and hands it to the agent as Markdown, with copies of the
+  screenshots that have your marks drawn on them. The agent answers with the
+  next round in the same tab: new screenshots, with your earlier comments, its
+  responses and the Q&A under **Earlier rounds** per screen. Switch rounds at
+  the top to see an earlier one as it was. **Send and finish** ends the
+  walkthrough.
+- Your comments, questions and viewed steps are kept on the server, so a reload
+  or another browser loses nothing.
 - Keys: `←` / `→` (or `k` / `j`) previous / next step, `Enter` open the screen,
   `Esc` back to the flow, `f` switch view, `c` / `d` point-or-area / draw,
   `Ctrl/⌘+Enter` saves a comment.
@@ -31,18 +39,27 @@ agent capture its screens, write the walkthrough file and open it.
 The launcher works without an agent too:
 
 ```sh
-bun scripts/visual-walkthrough.ts <walkthrough.json> [--no-wait] [--no-open]
+bun scripts/visual-walkthrough.ts <walkthrough.json> [--session <id> | --new] [--no-wait] [--no-open]
+bun scripts/visual-walkthrough.ts --wait <id>
+bun scripts/visual-walkthrough.ts --answer <id> <question id> <text | @file.md>
+bun scripts/visual-walkthrough.ts --list
 bun scripts/visual-walkthrough.ts --stop
 ```
 
 `SKILL.md` describes the walkthrough file. The launcher starts the server in the
 background on first use (log in `~/.cache/visual-walkthrough/server.log`), opens
-your browser and, unless `--no-wait`, prints your feedback to stdout.
+your browser and, unless `--no-wait`, waits. It prints and exits on the first of:
+questions you asked right away (`# Questions from the walkthrough`), or the round
+you sent (`# Visual walkthrough: …, round N`). `--wait` waits again on a session.
+Opening the same file again, or `--session <id>`, uploads it as the next round;
+a round you have not sent yet gets the new screens in place and keeps your
+comments.
 
-Sessions, the screenshots and the marked-up copies live in
-`~/.cache/visual-walkthrough`. Creating a session or reading its result needs the
-secret in `~/.cache/visual-walkthrough/secret`, and the server only answers
-requests whose `Host` and `Origin` are its own address.
+Sessions (all rounds, comments and questions), the screenshots and the
+marked-up copies live in `~/.cache/visual-walkthrough` and are kept after the
+walkthrough is done. Creating a session or round, listing sessions, waiting and
+answering need the secret in `~/.cache/visual-walkthrough/secret`, and the
+server only answers requests whose `Host` and `Origin` are its own address.
 
 ## Notes
 
@@ -53,3 +70,4 @@ requests whose `Host` and `Origin` are its own address.
 - Positions are fractions of the screenshot (0–1), so they hold at any zoom and
   for 2× screenshots.
 - `VISUAL_WALKTHROUGH_PORT` overrides the port (default 5391).
+- Sessions from before rounds existed are ignored.

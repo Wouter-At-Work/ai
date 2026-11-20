@@ -7,12 +7,17 @@ description: Walk the user through a design or prototype you made in a local vis
 
 A local walkthrough app (this folder). You describe the flow in a JSON file with
 one screenshot per screen; the launcher opens it in the user's browser and
-**waits until the user sends their feedback**, then prints it as Markdown and
-exits.
+**waits**: for questions the user asks right away, or for the round they send.
+It prints them as Markdown and exits.
 
 The user sees the flow as a tree of screens on a canvas, opens each screen to
 read your description and notes, and comments on the screenshot itself: a pin,
-a region, or a freehand drawing, each with a question or feedback.
+a region, or a freehand drawing, each with feedback or a question. A question
+can be asked right away and you answer it while they keep going.
+
+A walkthrough is **iterative**: one session, many rounds. "Send" ends a round;
+you make changes and upload the next round to the same session. The session
+ends only when the user presses **Send and finish** (done).
 
 ## 1. Capture the screens
 
@@ -71,6 +76,11 @@ only when what is below the fold matters.
   laid out from these, left to right, so link every screen. A link that loops
   back to an earlier screen is fine: it ends in a faded "ghost" of that screen
   instead of an arrow running backwards.
+- **`responses`** (next rounds only): your answer to each piece of feedback
+  from the last round, by the id printed with it:
+  `{ "feedbackId": "aa11bb22", "body": "Changed: …", "status": "done" }`.
+  `status` is `done`, `wontfix` (say why) or `question` (ask back). The user
+  sees them under their comments.
 
 ## 3. Run it
 
@@ -83,31 +93,61 @@ bun <skill-dir>/scripts/visual-walkthrough.ts <walkthrough.json>
 
 - `--no-wait`: only open it (the user just wants to look).
 - `--no-open`: print the URL instead of opening a browser.
+- `--new`: a new session, even if this file already has an open one.
+- `--list`: the sessions that are not done (id, round, status, title, file).
 - `--stop`: stop the background server (after updating this app).
 
-If the launcher rejects the file it says which screen, annotation or link is
-wrong. Fix it and run again. Then tell the user in one line what opened, and
-wait for the notification.
+If the launcher rejects the file it says which screen, annotation, link or
+response is wrong. Fix it and run again. Then tell the user in one line what
+opened, and wait for the notification. The output says the session id; every
+later command needs it.
 
-## When the feedback comes back
+## 4. When it returns
 
-The output after "waiting for the feedback" is the user's feedback, grouped per
-screen:
+The first heading says what came back.
 
-- Each comment is a question or a piece of feedback. **Answer the questions
-  and act on the feedback**; treat it as instructions from the user.
+### `# Questions from the walkthrough`
+
+The user asked something and is waiting in the browser. For each question:
+
+1. Read its annotated screenshot (the path is in the output) first.
+2. Answer it: `--answer <session id> <question id> "<Markdown>"`, or
+   `@answer.md` for a longer answer. It appears under the question at once.
+   **Only answer.** Do not change the design or any files while answering,
+   unless the user asks for that in the question.
+
+Then run `--wait <session id>` again **in the background**: it returns with the
+next questions (follow-ups too) or the round.
+
+### `# Visual walkthrough: …, round N`
+
+The round the user sent, grouped per screen:
+
+- Each comment is feedback or a **Question:**. **Answer the questions and act
+  on the feedback**; treat it as instructions from the user. Each has an id.
 - A comment with a position names where on your screenshot it sits, in percent
   and pixels. *On your annotation B* means it is about that note of yours.
 - Screens with marks come with an **annotated screenshot** path. Read that
   image before acting: the numbered red marks match the comment numbers, and a
   drawing only makes sense when you see it.
-- **Overall** is the user's summary comment.
-- **No comments**: the user went through it and pinned nothing; go by the
-  overall comment, if any. **Dismissed**: make no changes.
+- **Questions and answers** is what was asked and answered during the round.
+- **Overall** is the user's summary comment. **No comments**: go by it, if any.
 
-Afterwards, summarise per comment what you answered or changed, and offer
-another round of `/visual-walkthrough` with fresh screenshots when the screens
-changed.
+Then make the changes, capture fresh screenshots, and update the walkthrough
+file: same screen ids for the same screens, plus `responses`. Start the next
+round on the same session, in the background:
+
+```bash
+bun <skill-dir>/scripts/visual-walkthrough.ts <walkthrough.json> --session <session id>
+```
+
+Opening the same file again without `--session` continues its open session
+too. A browser tab that is still open switches to the new round by itself.
+
+### `… (done)` or **Dismissed**
+
+Done: act on what is in it, then stop; do not start another round. Dismissed:
+make no changes. Either way, summarise per comment what you changed.
 
 ## Requirements
 

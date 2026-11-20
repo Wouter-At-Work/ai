@@ -1,4 +1,4 @@
-import { bounds, type Feedback } from "../../shared/walkthrough";
+import { bounds, type Mark } from "../../shared/walkthrough";
 
 const MAX_SIDE = 2400;
 const RED = "#d7312e";
@@ -14,10 +14,15 @@ function load(src: string): Promise<HTMLImageElement> {
 
 /**
  * Draws the user's marks, numbered as in the feedback list, onto a copy of the screenshot.
- * @param feedback every comment on this screen, in order; ones without a mark keep their number but draw nothing
+ * @param items every comment on this screen, in order; ones without a mark keep their number but draw nothing
+ * @param label the text on each mark's chip
  * @returns a PNG data URL
  */
-export async function renderAnnotated(src: string, feedback: Feedback[]): Promise<string> {
+export async function renderAnnotated(
+  src: string,
+  items: { mark?: Mark }[],
+  label = (index: number) => String(index + 1),
+): Promise<string> {
   const image = await load(src);
   const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
   const w = Math.round(image.naturalWidth * scale);
@@ -35,7 +40,7 @@ export async function renderAnnotated(src: string, feedback: Feedback[]): Promis
   ctx.lineCap = "round";
   ctx.strokeStyle = RED;
 
-  feedback.forEach(({ mark }, index) => {
+  items.forEach(({ mark }, index) => {
     if (!mark) return;
     const box = bounds(mark);
     if (mark.kind === "box") {
@@ -60,7 +65,7 @@ export async function renderAnnotated(src: string, feedback: Feedback[]): Promis
     ctx.font = `600 ${Math.round(r * 1.15)}px ui-monospace, Menlo, monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(index + 1), cx * w, cy * h + r * 0.06);
+    ctx.fillText(label(index), cx * w, cy * h + r * 0.06);
   });
   return canvas.toDataURL("image/png");
 }

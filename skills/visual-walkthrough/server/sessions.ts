@@ -7,17 +7,31 @@ import { join } from "node:path";
 import type { Plugin } from "vite";
 import {
   formatFeedback,
+  formatQuestions,
   type AgentNote,
+  type Feedback,
   type Link,
+  type Mark,
+  type Question,
+  type Response,
+  type Round,
   type Screen,
   type SessionInfo,
-  type SessionResult,
   type Submission,
+  type WaitResult,
 } from "../shared/walkthrough.ts";
 
-interface StoredSession extends SessionInfo {
+interface StoredRound extends Round {
   images: { file: string; type: string }[];
-  result?: SessionResult;
+  /** The round as sent, for the agent. */
+  markdown?: string;
+}
+
+interface StoredSession extends SessionInfo {
+  updatedAt: string;
+  /** The walkthrough file the launcher opened, so opening it again continues this session. */
+  jsonPath?: string;
+  rounds: StoredRound[];
 }
 
 const stateDir = join(homedir(), ".cache", "visual-walkthrough");
@@ -26,7 +40,10 @@ const imageDir = join(stateDir, "screens");
 const feedbackDir = join(stateDir, "feedback");
 const secretFile = join(stateDir, "secret");
 const MAX_SCREENS = 80;
+/** A page that polled within this many ms is still open, so a new round needs no new tab. */
+const SEEN_MS = 10_000;
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const STATUSES = new Set<Response["status"]>(["done", "wontfix", "question"]);
 const IMAGE_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -67,17 +84,19 @@ function parseNotes(input: unknown, where: string): AgentNote[] | undefined {
   });
 }
 
-/** Checks the walkthrough the launcher sent and writes its screenshots next to the sessions. */
-function createSession(input: Record<string, unknown>): StoredSession {
-  const id = randomUUID();
+/**
+ * Checks the walkthrough the launcher sent and writes its screenshots next to the sessions.
+ * @param earlier the session's rounds before this one, whose feedback the responses answer
+ */
+function parseRound(input: Record<string, unknown>, sessionId: string, number: number, earlier: Round[]): StoredRound {
   const rawScreens = input.screens;
   if (!Array.isArray(rawScreens) || rawScreens.length === 0) throw new Error("A walkthrough needs at least one screen");
   if (rawScreens.length > MAX_SCREENS) throw new Error(`At most ${MAX_SCREENS} screens per walkthrough`);
 
-  const dir = join(imageDir, id);
+  const dir = join(imageDir, sessionId);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const ids = new Set<string>();
-  const images: StoredSession["images"] = [];
+  const images: StoredRound["images"] = [];
   const screens = rawScreens.map((raw: Record<string, unknown>, index): Screen => {
     const where = `Screen ${index + 1}`;
     if (typeof raw?.id !== "string" || !ID.test(raw.id)) {
@@ -91,7 +110,7 @@ function createSession(input: Record<string, unknown>): StoredSession {
     if (!type || typeof image?.data !== "string") {
       throw new Error(`${where} ("${raw.id}"): image must be a png, jpg, webp or gif`);
     }
-    const file = join(dir, `${index}.${ext}`);
+    const file = join(dir, `r${number}-${index}.${ext}`);
     writeFileSync(file, Buffer.from(image.data, "base64"), { mode: 0o600 });
     images.push({ file, type });
     return {
@@ -115,40 +134,111 @@ function createSession(input: Record<string, unknown>): StoredSession {
     return { from: raw.from as string, to: raw.to as string, label: text(raw.label) };
   });
 
+  const feedbackIds = new Set(earlier.flatMap((round) => round.feedback.map((item) => item.id)));
+  const rawResponses = input.responses ?? [];
+  if (!Array.isArray(rawResponses)) throw new Error("responses must be an array");
+  const responses = rawResponses.map((raw: Record<string, unknown>, index): Response => {
+    const at = `Response ${index + 1}`;
+    if (typeof raw?.feedbackId !== "string" || !feedbackIds.has(raw.feedbackId)) {
+      throw new Error(`${at}: "${String(raw?.feedbackId)}" is not the id of feedback from an earlier round`);
+    }
+    if (!text(raw.body)) throw new Error(`${at} has no body`);
+    const status = (raw.status ?? "done") as Response["status"];
+    if (!STATUSES.has(status)) throw new Error(`${at}: status must be "done", "wontfix" or "question"`);
+    return { feedbackId: raw.feedbackId, body: String(raw.body), status };
+  });
+
   return {
-    id,
-    createdAt: new Date().toISOString(),
-    status: "open",
+    number,
+    uploadedAt: new Date().toISOString(),
     title: text(input.title) ?? "Walkthrough",
     description: text(input.description),
     screens,
     links,
+    responses,
+    feedback: [],
+    questions: [],
+    viewed: [],
     images,
   };
 }
 
+const isMark = (value: unknown): value is Mark => {
+  const mark = value as Mark | undefined;
+  return (
+    (mark?.kind === "pin" && isFraction(mark.x) && isFraction(mark.y)) ||
+    (mark?.kind === "box" && [mark.x, mark.y, mark.w, mark.h].every(isFraction)) ||
+    (mark?.kind === "draw" && Array.isArray(mark.points) && mark.points.every((p) => isFraction(p?.[0]) && isFraction(p?.[1])))
+  );
+};
+
+/** Keeps the comments that are on a screen of the round and well formed. */
+function cleanFeedback(input: unknown, round: Round): Feedback[] {
+  const known = new Set(round.screens.map((screen) => screen.id));
+  if (!Array.isArray(input)) return [];
+  return input
+    .filter((item: Feedback) => typeof item?.id === "string" && ID.test(item.id) && known.has(item.screenId) && text(item.body))
+    .map((item: Feedback) => ({
+      id: item.id,
+      screenId: item.screenId,
+      body: item.body,
+      ...(item.kind === "question" ? { kind: "question" as const } : {}),
+      ...(isMark(item.mark) ? { mark: item.mark } : {}),
+      ...(typeof item.note === "number" ? { note: item.note } : {}),
+    }));
+}
+
 /** Writes the screenshots with the user's marks drawn on them, and returns their paths by screen id. */
-function saveAnnotated(session: StoredSession, images: Submission["images"] | undefined): Record<string, string> {
+function saveAnnotated(sessionId: string, round: Round, images: Submission["images"] | undefined): Record<string, string> {
   const paths: Record<string, string> = {};
-  const dir = join(feedbackDir, session.id);
-  session.screens.forEach((screen, index) => {
+  const dir = join(feedbackDir, sessionId);
+  round.screens.forEach((screen, index) => {
     const match = /^data:image\/png;base64,(.+)$/.exec(images?.[screen.id] ?? "");
     if (!match?.[1]) return;
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, `${String(index + 1).padStart(2, "0")}-${screen.id}.png`);
+    const file = join(dir, `r${round.number}-${String(index + 1).padStart(2, "0")}-${screen.id}.png`);
     writeFileSync(file, Buffer.from(match[1], "base64"), { mode: 0o600 });
     paths[screen.id] = file;
   });
   return paths;
 }
 
-function publicInfo({ images: _images, result: _result, ...info }: StoredSession): SessionInfo {
-  return info;
+/** Writes a question's screenshot with its mark drawn on it. */
+function saveQuestionImage(sessionId: string, questionId: string, image: unknown): string | undefined {
+  const match = /^data:image\/png;base64,(.+)$/.exec(typeof image === "string" ? image : "");
+  if (!match?.[1]) return undefined;
+  const dir = join(feedbackDir, sessionId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `question-${questionId}.png`);
+  writeFileSync(file, Buffer.from(match[1], "base64"), { mode: 0o600 });
+  return file;
+}
+
+function publicInfo({ updatedAt: _u, jsonPath: _j, rounds, ...info }: StoredSession): SessionInfo {
+  return { ...info, rounds: rounds.map(({ images: _i, markdown: _m, ...round }) => round) };
+}
+
+const latest = (session: StoredSession) => session.rounds[session.rounds.length - 1] as StoredRound;
+
+/** What a waiting launcher should print now, if anything. New questions are marked as given. */
+function nextForAgent(session: StoredSession): WaitResult | null {
+  const round = latest(session);
+  if (session.status !== "open") {
+    return { kind: session.status === "done" ? "done" : "round", round: round.number, markdown: round.markdown ?? "" };
+  }
+  const users = (question: Question) => question.messages.filter((message) => message.from === "user").length;
+  const fresh = round.questions.filter((question) => users(question) > question.delivered);
+  if (fresh.length === 0) return null;
+  const markdown = formatQuestions(round, fresh);
+  for (const question of fresh) question.delivered = users(question);
+  return { kind: "questions", round: round.number, markdown };
 }
 
 /** Walkthrough sessions an agent opens and waits on. */
 export function walkthroughSessions(port: number): Plugin {
   const sessions = new Map<string, StoredSession>();
+  /** When the page last loaded each session, by id. */
+  const seen = new Map<string, number>();
   const key = secret();
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 
@@ -156,10 +246,11 @@ export function walkthroughSessions(port: number): Plugin {
   for (const file of readdirSync(sessionDir)) {
     try {
       const session = JSON.parse(readFileSync(join(sessionDir, file), "utf8")) as StoredSession;
-      sessions.set(session.id, session);
+      if (Array.isArray(session.rounds)) sessions.set(session.id, session);
     } catch {}
   }
   const save = (session: StoredSession) => {
+    session.updatedAt = new Date().toISOString();
     sessions.set(session.id, session);
     writeFileSync(join(sessionDir, `${session.id}.json`), JSON.stringify(session), { mode: 0o600 });
   };
@@ -198,26 +289,71 @@ export function walkthroughSessions(port: number): Plugin {
           if (parts.length === 0) return send(res, 200, { app: "visual-walkthrough" });
           if (parts[0] !== "sessions") return send(res, 404, { error: "Not found" });
 
+          if (parts.length === 1 && req.method === "GET") {
+            if (!hasSecret(req)) return send(res, 403, { error: "Forbidden" });
+            const list = [...sessions.values()]
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+              .map((session) => ({
+                id: session.id,
+                title: latest(session).title,
+                round: latest(session).number,
+                status: session.status,
+                updatedAt: session.updatedAt,
+                jsonPath: session.jsonPath,
+              }));
+            return send(res, 200, list);
+          }
+
+          // A new session, or the next round of one: by --session, or by opening the same file again.
           if (parts.length === 1 && req.method === "POST") {
             if (!hasSecret(req)) return send(res, 403, { error: "Forbidden" });
-            let session: StoredSession;
+            const input = (await body(req)) as Record<string, unknown>;
+            const jsonPath = text(input.jsonPath);
+            let session: StoredSession | undefined;
+            if (typeof input.session === "string") {
+              session = sessions.get(input.session);
+              if (!session) return send(res, 404, { error: `No walkthrough session ${input.session}` });
+              if (session.status === "done") return send(res, 409, { error: "That walkthrough is done; start a new one" });
+            } else if (jsonPath && !input.fresh) {
+              session = [...sessions.values()]
+                .filter((other) => other.jsonPath === jsonPath && other.status !== "done")
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+            }
+            const now = new Date().toISOString();
+            session ??= { id: randomUUID(), createdAt: now, updatedAt: now, status: "open", title: "", rounds: [] };
+            const current = session.rounds.at(-1);
+            // An unsent round gets the new screens in place and keeps what the user wrote so far.
+            const replace = current && !current.submittedAt;
+            let round: StoredRound;
             try {
-              session = createSession((await body(req)) as Record<string, unknown>);
+              const number = replace ? current.number : session.rounds.length + 1;
+              round = parseRound(input, session.id, number, session.rounds.slice(0, number - 1));
             } catch (error) {
               return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
             }
+            if (replace) Object.assign(round, { feedback: current.feedback, questions: current.questions, viewed: current.viewed });
+            session.rounds = [...session.rounds.slice(0, round.number - 1), round];
+            session.title = round.title;
+            session.status = "open";
+            session.jsonPath = jsonPath ?? session.jsonPath;
+            const continued = session.rounds.length > 1 || Boolean(replace);
             save(session);
-            return send(res, 201, publicInfo(session));
+            const watching = Date.now() - (seen.get(session.id) ?? 0) < SEEN_MS;
+            return send(res, continued ? 200 : 201, { ...publicInfo(session), round: round.number, continued, watching });
           }
 
           const session = parts[1] ? sessions.get(parts[1]) : undefined;
           if (!session) return send(res, 404, { error: "No such walkthrough session" });
           const action = parts[2];
+          const round = latest(session);
 
-          if (!action && req.method === "GET") return send(res, 200, publicInfo(session));
+          if (!action && req.method === "GET") {
+            if (!hasSecret(req)) seen.set(session.id, Date.now());
+            return send(res, 200, publicInfo(session));
+          }
 
           if (action === "screens" && req.method === "GET") {
-            const image = session.images[Number(parts[3])];
+            const image = session.rounds[Number(parts[3]) - 1]?.images[Number(parts[4])];
             if (!image) return send(res, 404, { error: "No such screen" });
             res.statusCode = 200;
             res.setHeader("Content-Type", image.type);
@@ -225,25 +361,75 @@ export function walkthroughSessions(port: number): Plugin {
             return res.end(await readFile(image.file));
           }
 
-          if (action === "submit" && req.method === "POST") {
-            if (session.status === "submitted") return send(res, 409, { error: "This walkthrough was already sent" });
-            const submission = (await body(req)) as Submission;
-            const known = new Set(session.screens.map((screen) => screen.id));
-            const feedback = (submission.feedback ?? []).filter(
-              (item) => known.has(item.screenId) && typeof item.body === "string" && item.body.trim(),
-            );
-            const markdown = formatFeedback(
-              session,
-              { ...submission, summary: String(submission.summary ?? ""), feedback, sizes: submission.sizes ?? {} },
-              submission.dismissed ? {} : saveAnnotated(session, submission.images),
-            );
-            save({ ...session, status: "submitted", result: { markdown, submittedAt: new Date().toISOString() } });
+          // The page keeps the user's comments and viewed steps on the server, so any browser picks them up.
+          if (action === "state" && req.method === "PUT") {
+            if (session.status !== "open") return send(res, 409, { error: "This round was already sent" });
+            const input = (await body(req)) as { feedback?: unknown; viewed?: unknown };
+            round.feedback = cleanFeedback(input.feedback, round);
+            if (Array.isArray(input.viewed)) round.viewed = input.viewed.filter((id): id is string => typeof id === "string");
+            save(session);
             return send(res, 200, { ok: true });
           }
 
-          if (action === "result" && req.method === "GET") {
+          if (action === "questions" && !parts[3] && req.method === "POST") {
+            if (session.status !== "open") return send(res, 409, { error: "This round was already sent" });
+            const input = (await body(req)) as Record<string, unknown>;
+            if (!round.screens.some((screen) => screen.id === input.screenId)) return send(res, 400, { error: "No such screen" });
+            if (!text(input.body)) return send(res, 400, { error: "A question needs a body" });
+            const id = randomBytes(4).toString("hex");
+            const size = input.size as { w?: unknown; h?: unknown } | undefined;
+            const question: Question = {
+              id,
+              screenId: String(input.screenId),
+              ...(isMark(input.mark) ? { mark: input.mark } : {}),
+              ...(typeof input.note === "number" ? { note: input.note } : {}),
+              ...(typeof size?.w === "number" && typeof size.h === "number" ? { size: { w: size.w, h: size.h } } : {}),
+              messages: [{ from: "user", body: String(input.body), at: new Date().toISOString() }],
+              delivered: 0,
+              image: saveQuestionImage(session.id, id, input.image),
+            };
+            round.questions.push(question);
+            save(session);
+            return send(res, 201, question);
+          }
+
+          // A follow-up from the page, or the agent's answer (with the secret).
+          if (action === "questions" && (parts[4] === "follow-up" || parts[4] === "answer") && req.method === "POST") {
+            const question = session.rounds.flatMap((r) => r.questions).find((q) => q.id === parts[3]);
+            if (!question) return send(res, 404, { error: `No question ${parts[3]} in this walkthrough` });
+            const agent = parts[4] === "answer";
+            if (agent && !hasSecret(req)) return send(res, 403, { error: "Forbidden" });
+            if (!agent && session.status !== "open") return send(res, 409, { error: "This round was already sent" });
+            const input = (await body(req)) as { body?: unknown };
+            if (!text(input.body)) return send(res, 400, { error: "The message is empty" });
+            question.messages.push({ from: agent ? "agent" : "user", body: String(input.body), at: new Date().toISOString() });
+            save(session);
+            return send(res, 200, question);
+          }
+
+          if (action === "submit" && req.method === "POST") {
+            if (session.status !== "open") return send(res, 409, { error: "This round was already sent" });
+            const submission = (await body(req)) as Submission;
+            round.feedback = submission.dismissed ? [] : cleanFeedback(submission.feedback, round);
+            round.summary = String(submission.summary ?? "");
+            round.submittedAt = new Date().toISOString();
+            round.markdown = formatFeedback(
+              round,
+              { ...submission, summary: round.summary, feedback: round.feedback, sizes: submission.sizes ?? {} },
+              submission.dismissed ? {} : saveAnnotated(session.id, round, submission.images),
+            );
+            // Questions sent with the round reach the agent in it.
+            for (const question of round.questions) question.delivered = question.messages.filter((m) => m.from === "user").length;
+            session.status = submission.final || submission.dismissed ? "done" : "submitted";
+            save(session);
+            return send(res, 200, { ok: true });
+          }
+
+          if (action === "wait" && req.method === "GET") {
             if (!hasSecret(req)) return send(res, 403, { error: "Forbidden" });
-            if (session.result) return send(res, 200, session.result);
+            const next = nextForAgent(session);
+            if (next?.kind === "questions") save(session);
+            if (next) return send(res, 200, next);
             res.statusCode = 204;
             return res.end();
           }

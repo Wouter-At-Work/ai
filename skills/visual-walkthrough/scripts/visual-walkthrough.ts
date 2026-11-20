@@ -1,13 +1,18 @@
 #!/usr/bin/env bun
 /**
  * Opens a walkthrough of a design or prototype in the browser and, by default, waits for it:
- * the user's feedback is printed to stdout as Markdown for the agent that ran this, and the
- * script exits.
+ * questions the user asks right away, or the round they send, are printed to stdout as Markdown
+ * for the agent that ran this, and the script exits.
  *
- *   visual-walkthrough.ts <walkthrough.json>   open it and wait for the feedback
- *   visual-walkthrough.ts <file> --no-wait     only open it
- *   visual-walkthrough.ts <file> --no-open     print the URL instead of opening the browser
- *   visual-walkthrough.ts --stop               stop the background server
+ *   visual-walkthrough.ts <walkthrough.json>       open it and wait (the same file again: next round)
+ *   visual-walkthrough.ts <file> --session <id>    upload the file as the next round of that session
+ *   visual-walkthrough.ts <file> --new             start a new session even if this file has one
+ *   visual-walkthrough.ts <file> --no-wait         only open it
+ *   visual-walkthrough.ts <file> --no-open         print the URL instead of opening the browser
+ *   visual-walkthrough.ts --wait <id>              wait again for the next questions or round
+ *   visual-walkthrough.ts --answer <id> <question id> <text | @file.md>
+ *   visual-walkthrough.ts --list                   the sessions that are not done yet
+ *   visual-walkthrough.ts --stop                   stop the background server
  *
  * The JSON file is described in SKILL.md. Image paths in it are relative to the file.
  */
@@ -15,6 +20,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import type { WaitResult } from "../shared/walkthrough.ts";
 
 const appDir = join(dirname(import.meta.path), "..");
 const stateDir = join(homedir(), ".cache", "visual-walkthrough");
@@ -24,6 +30,7 @@ const secretFile = join(stateDir, "secret");
 const port = Number(process.env.VISUAL_WALKTHROUGH_PORT || 5391);
 const base = `http://127.0.0.1:${port}`;
 const api = `${base}/__visual-walkthrough`;
+const self = `bun ${import.meta.path}`;
 
 function fail(message: string): never {
   console.error(`visual-walkthrough: ${message}`);
@@ -111,24 +118,60 @@ function readWalkthrough(path: string): Record<string, unknown> {
 
 const secret = () => readFileSync(secretFile, "utf8").trim();
 
-async function createSession(input: Record<string, unknown>): Promise<{ id: string; title: string; screens: unknown[] }> {
-  const response = await fetch(`${api}/sessions`, {
-    method: "POST",
+/** Calls the server with the secret and fails with its error message. */
+async function call<T>(method: string, path: string, input?: unknown): Promise<T> {
+  const response = await fetch(`${api}${path}`, {
+    method,
     headers: { "Content-Type": "application/json", "X-Visual-Walkthrough-Secret": secret() },
-    body: JSON.stringify(input),
+    body: input === undefined ? undefined : JSON.stringify(input),
   });
-  const body = (await response.json()) as { id?: string; title?: string; screens?: unknown[]; error?: string };
-  if (!response.ok || !body.id) fail(body.error ?? `could not start a walkthrough session (${response.status})`);
-  return { id: body.id, title: body.title ?? "", screens: body.screens ?? [] };
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) fail(body.error ?? `the server answered ${response.status}`);
+  return body;
 }
 
-async function waitForResult(id: string): Promise<string> {
+interface Opened {
+  id: string;
+  title: string;
+  round: number;
+  continued: boolean;
+  watching: boolean;
+  rounds: { screens: unknown[] }[];
+}
+
+/** What the agent should do next, after the Markdown the server wrote. */
+function nextSteps(id: string, result: WaitResult): string {
+  if (result.kind === "questions") {
+    return `## What to do
+
+1. Answer each question, one call per question. Read its annotated screenshot first. Answer only; do not change the design or any files unless the user asks for that in the question.
+   \`${self} --answer ${id} <question id> "<answer>"\` (Markdown; for a longer answer write it to a file and pass \`@<file>\`)
+2. Then wait again, **with run_in_background**, for the next questions or the user's feedback on this round:
+   \`${self} --wait ${id}\`
+`;
+  }
+  if (result.kind === "done") return "Act on the feedback above, if any. The user closed the walkthrough: do not start another round.\n";
+  return `## What to do
+
+1. Act on the feedback above.
+2. Capture fresh screenshots of the screens that changed and update the walkthrough file. Keep the same screen ids for the same screens, and add \`"responses": [{ "feedbackId": "<id>", "body": "Changed: …", "status": "done" }]\` for the comments you acted on (\`"wontfix"\` with the reason, or \`"question"\` to ask back).
+3. Start round ${result.round + 1} on the same session, **with run_in_background**:
+   \`${self} <walkthrough.json> --session ${id}\`
+`;
+}
+
+/** Polls until the server has something for the agent, then prints it with the next steps. */
+async function waitFor(id: string) {
   for (;;) {
     try {
-      const response = await fetch(`${api}/sessions/${id}/result`, {
+      const response = await fetch(`${api}/sessions/${id}/wait`, {
         headers: { "X-Visual-Walkthrough-Secret": secret() },
       });
-      if (response.status === 200) return ((await response.json()) as { markdown: string }).markdown;
+      if (response.status === 200) {
+        const result = (await response.json()) as WaitResult;
+        console.log(`${result.markdown}\nSession: \`${id}\`\n\n${nextSteps(id, result)}`);
+        return;
+      }
       if (response.status === 404) fail("the walkthrough session disappeared");
     } catch {
       await ensureServer();
@@ -137,25 +180,66 @@ async function waitForResult(id: string): Promise<string> {
   }
 }
 
+/** The value after a flag, or a failure that says what is missing. */
+function valueAfter(argv: string[], flag: string, what: string): string {
+  const value = argv[argv.indexOf(flag) + 1];
+  if (!value || value.startsWith("--")) fail(`${flag} needs ${what}`);
+  return value;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes("--stop")) return stopServer();
-  const wait = !argv.includes("--no-wait");
-  const unknown = argv.find((arg) => arg.startsWith("--") && arg !== "--no-wait" && arg !== "--no-open");
+  const flags = ["--no-wait", "--no-open", "--new", "--session", "--wait", "--answer", "--list"];
+  const unknown = argv.find((arg) => arg.startsWith("--") && !flags.includes(arg));
   if (unknown) fail(`unknown option ${unknown}`);
-  const file = argv.find((arg) => !arg.startsWith("--"));
+
+  if (argv.includes("--list")) {
+    await ensureServer();
+    const list = await call<{ id: string; title: string; round: number; status: string; jsonPath?: string }[]>("GET", "/sessions");
+    const open = list.filter((session) => session.status !== "done");
+    if (open.length === 0) return console.log("visual-walkthrough: no open sessions");
+    for (const session of open) {
+      console.log(`${session.id}  round ${session.round}  ${session.status.padEnd(9)}  ${session.title}${session.jsonPath ? `  (${session.jsonPath})` : ""}`);
+    }
+    return;
+  }
+
+  if (argv.includes("--answer")) {
+    const [id, question, answer] = argv.slice(argv.indexOf("--answer") + 1);
+    if (!id || !question || !answer) fail("use --answer <session id> <question id> <text | @file.md>");
+    const body = answer.startsWith("@") ? readFileSync(resolve(answer.slice(1)), "utf8") : answer;
+    await ensureServer();
+    await call("POST", `/sessions/${id}/questions/${question}/answer`, { body });
+    return console.log(`visual-walkthrough: answered question ${question}; the user sees it in the browser`);
+  }
+
+  if (argv.includes("--wait")) {
+    const id = valueAfter(argv, "--wait", "a session id");
+    await ensureServer();
+    console.log("visual-walkthrough: waiting for questions or feedback in the browser…\n");
+    return waitFor(id);
+  }
+
+  const session = argv.includes("--session") ? valueAfter(argv, "--session", "a session id") : undefined;
+  const file = argv.find((arg, index) => !arg.startsWith("--") && argv[index - 1] !== "--session");
   if (!file) fail("pass the walkthrough JSON file (see SKILL.md for its shape)");
 
-  const walkthrough = readWalkthrough(resolve(file));
+  const path = resolve(file);
+  const walkthrough = readWalkthrough(path);
   await ensureServer();
-  const session = await createSession(walkthrough);
-  const target = `${base}/#/${session.id}`;
-  if (!argv.includes("--no-open")) openBrowser(target);
-  console.log(`visual-walkthrough: opened "${session.title}" (${session.screens.length} screens)\n${target}`);
+  const opened = await call<Opened>("POST", "/sessions", { ...walkthrough, jsonPath: path, session, fresh: argv.includes("--new") });
+  const target = `${base}/#/${opened.id}`;
+  const screens = opened.rounds.at(-1)?.screens.length ?? 0;
+  // A page that is still open switches to the new round by itself.
+  if (!argv.includes("--no-open") && !(opened.continued && opened.watching)) openBrowser(target);
+  console.log(
+    `visual-walkthrough: ${opened.continued ? `round ${opened.round} of` : "opened"} "${opened.title}" (${screens} screens), session ${opened.id}\n${target}`,
+  );
 
-  if (!wait) return;
-  console.log("visual-walkthrough: waiting for the feedback in the browser…\n");
-  console.log(await waitForResult(session.id));
+  if (argv.includes("--no-wait")) return;
+  console.log("visual-walkthrough: waiting for questions or feedback in the browser…\n");
+  await waitFor(opened.id);
 }
 
 await main();

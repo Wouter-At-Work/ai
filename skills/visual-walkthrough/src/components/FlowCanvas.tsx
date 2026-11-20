@@ -14,8 +14,8 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef } from "react";
-import type { Screen, SessionInfo } from "../../shared/walkthrough";
-import { imageUrl } from "../lib/api";
+import type { Screen } from "../../shared/walkthrough";
+import { imageUrl, type View } from "../lib/api";
 import { ICONS } from "../lib/dot-icons";
 import { cardSize, ghostSize, layoutFlow, type Size } from "../lib/layout";
 import { DotIcon } from "./DotIcon";
@@ -85,7 +85,7 @@ function GhostCard({ data }: NodeProps<GhostNode>) {
 const nodeTypes = { screen: ScreenCard, ghost: GhostCard };
 
 interface FlowCanvasProps {
-  session: SessionInfo;
+  session: View;
   sizes: Record<string, Size>;
   currentId: string;
   viewed: Set<string>;
@@ -104,7 +104,7 @@ function Flow({ session, sizes, currentId, viewed, counts, onOpen }: FlowCanvasP
   const cardData = (screen: Screen, index: number): CardData => ({
     screen,
     step: index + 1,
-    src: imageUrl(session.id, index),
+    src: imageUrl(session, index),
     thumb: cardSize(sizes[screen.id]).thumb,
     current: screen.id === currentId,
     viewed: viewed.has(screen.id),
@@ -118,7 +118,7 @@ function Flow({ session, sizes, currentId, viewed, counts, onOpen }: FlowCanvasP
       ? {
           screen,
           step: index + 1,
-          src: imageUrl(session.id, index),
+          src: imageUrl(session, index),
           thumb: ghostSize(sizes[screenId]).thumb,
           current: screenId === currentId,
         }

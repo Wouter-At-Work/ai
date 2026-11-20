@@ -1,16 +1,19 @@
 import { useRef, useState } from "react";
-import type { Feedback, SessionInfo } from "../../shared/walkthrough";
+import type { Feedback, Status } from "../../shared/walkthrough";
+import type { View } from "../lib/api";
 
 interface SendDialogProps {
-  session: SessionInfo;
+  session: View;
+  status: Status;
   feedback: Feedback[];
   disabled: boolean;
-  onSend(summary: string): Promise<void>;
+  /** Sends the round; with `final`, the walkthrough is done. */
+  onSend(summary: string, final: boolean): Promise<void>;
   onDismiss(): Promise<void>;
 }
 
-/** The last step: everything you commented, per screen, with room for an overall comment. */
-export function SendDialog({ session, feedback, disabled, onSend, onDismiss }: SendDialogProps) {
+/** The end of a round: everything you commented, per screen, with room for an overall comment. */
+export function SendDialog({ session, status, feedback, disabled, onSend, onDismiss }: SendDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [summary, setSummary] = useState("");
   const [sending, setSending] = useState(false);
@@ -37,15 +40,16 @@ export function SendDialog({ session, feedback, disabled, onSend, onDismiss }: S
   return (
     <>
       <button type="button" className="button primary" disabled={disabled} onClick={() => dialog.current?.showModal()}>
-        {disabled ? "Sent" : "Send to agent"}
+        {status === "done" ? "Done" : disabled ? "Sent" : `Send round ${session.number}`}
         {feedback.length > 0 && <span className="badge">{feedback.length}</span>}
       </button>
       <dialog ref={dialog} className="submit-dialog" onKeyDown={(event) => event.stopPropagation()}>
-        <h2>Send your feedback to the agent</h2>
+        <h2>Send round {session.number} to the agent</h2>
         <p>
           {feedback.length === 0
             ? "No comments on the screens."
-            : `${feedback.length} comment${feedback.length === 1 ? "" : "s"} on ${groups.length} screen${groups.length === 1 ? "" : "s"}, with the marked-up screenshots.`}
+            : `${feedback.length} comment${feedback.length === 1 ? "" : "s"} on ${groups.length} screen${groups.length === 1 ? "" : "s"}, with the marked-up screenshots.`}{" "}
+          The agent answers with a next round here. Done ends the walkthrough.
         </p>
         {groups.length > 0 && (
           <div className="send-summary">
@@ -79,8 +83,11 @@ export function SendDialog({ session, feedback, disabled, onSend, onDismiss }: S
           <button type="button" className="button ghost" onClick={() => dialog.current?.close()}>
             Cancel
           </button>
-          <button type="button" className="button primary" disabled={sending} onClick={() => run(() => onSend(summary))}>
-            {sending ? "Sending…" : feedback.length === 0 && summary.trim() === "" ? "Send: no feedback" : "Send to agent"}
+          <button type="button" className="button" disabled={sending} onClick={() => run(() => onSend(summary, true))} title="Send this round as the last one and close the walkthrough">
+            Send and finish
+          </button>
+          <button type="button" className="button primary" disabled={sending} onClick={() => run(() => onSend(summary, false))}>
+            {sending ? "Sending…" : feedback.length === 0 && summary.trim() === "" ? "Send: no feedback" : `Send round ${session.number}`}
           </button>
         </div>
       </dialog>

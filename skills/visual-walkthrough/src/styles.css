@@ -895,6 +895,16 @@ kbd {
   background: var(--accent-red);
 }
 
+/* Questions asked right away: dark chips, Q1, Q2… */
+.marker.question,
+.chip.question {
+  width: auto;
+  min-width: 22px;
+  padding: 0 5px;
+  border-radius: 11px;
+  background: var(--bg-inverse);
+}
+
 .region {
   position: absolute;
   border-radius: 3px;
@@ -910,6 +920,15 @@ kbd {
 .region.mine {
   background: color-mix(in oklab, var(--accent-red) 8%, transparent);
   box-shadow: 0 0 0 1.5px var(--accent-red);
+}
+
+.region.question {
+  background: color-mix(in oklab, var(--bg-inverse) 6%, transparent);
+  box-shadow: 0 0 0 1.5px var(--bg-inverse);
+}
+
+.region.question.hot {
+  background: color-mix(in oklab, var(--bg-inverse) 16%, transparent);
 }
 
 .region.agent.hot {
@@ -938,6 +957,10 @@ kbd {
   vector-effect: non-scaling-stroke;
 }
 
+.strokes path.question {
+  stroke: var(--bg-inverse);
+}
+
 .strokes path.hot {
   stroke-width: 5;
 }
@@ -945,7 +968,7 @@ kbd {
 .stage-popover {
   position: absolute;
   z-index: 3;
-  width: 300px;
+  width: 340px;
   margin-top: 18px;
   padding: 10px;
   border-radius: 12px;
@@ -1146,8 +1169,48 @@ kbd {
 
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* A question's thread: the user's messages, the agent's answers indented under them */
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread .agent,
+.thread-answer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-left: 10px;
+  box-shadow: inset 2px 0 0 var(--border-default);
+  font-size: 14.5px;
+}
+
+.earlier summary {
+  cursor: pointer;
+}
+
+.earlier .note-list + .note-list {
+  margin-top: 4px;
+}
+
+.comment-count.question {
+  color: var(--text-tertiary);
+}
+
+.comment-count.question.waiting {
+  color: var(--text-strong);
+  font-weight: 600;
 }
 
 .submit-dialog {
