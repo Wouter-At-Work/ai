@@ -1,0 +1,5 @@
+node_modules
+dist
+
+# Exposure (205TF) is licensed; copy it from the portfolio locally
+src/fonts/exposure-*.woff2

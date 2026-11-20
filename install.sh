@@ -36,7 +36,10 @@ done
 # Shared skills dir read by other agents (Codex, skills CLI)
 link_skills "$HOME/.agents/skills"
 
-# visual-review is a Bun app; install its dependencies
+# Skills that are Bun apps: install their dependencies
 if command -v bun >/dev/null; then
-  (cd "$repo/skills/visual-review" && bun install --frozen-lockfile >/dev/null)
+  for skill in "$repo"/skills/*/; do
+    [[ -f "$skill/bun.lock" ]] || continue
+    (cd "$skill" && bun install --frozen-lockfile >/dev/null)
+  done
 fi
