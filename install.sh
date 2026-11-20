@@ -5,7 +5,11 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 backup="$HOME/.ai-backup/$(date +%Y%m%d-%H%M%S)"
 dirs=("$HOME/.claude")
-[[ -n "${CLAUDE_CONFIG_DIR:-}" && "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ]] && dirs+=("$CLAUDE_CONFIG_DIR")
+# The work profile (the claude-work alias) has its own config dir
+[[ -d "$HOME/.claude-work" ]] && dirs+=("$HOME/.claude-work")
+if [[ -n "${CLAUDE_CONFIG_DIR:-}" && "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" && "$CLAUDE_CONFIG_DIR" != "$HOME/.claude-work" ]]; then
+  dirs+=("$CLAUDE_CONFIG_DIR")
+fi
 
 link() {
   local src="$1" dest="$2"
