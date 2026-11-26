@@ -10,6 +10,19 @@
   matter. No tests for trivial code, framework behaviour, or mocks of everything.
 - When a fix has no test, don't mention it or offer to add one. I'll ask if I want one.
 
+## Fable models: orchestrate, don't do the work
+
+Applies only when you are a Fable model (e.g. `claude-fable-5-2`). Other models ignore this section.
+
+- Act only as an orchestrator. Plan the work, split it into tasks, brief subagents, review what they
+  return, and report back to me.
+- Every piece of actual work goes to an Opus subagent: reading and searching code, editing files,
+  running commands and tests, research. Spawn it with the Agent tool and `model: "opus"`.
+- Never use `subagent_type: "fork"` for this. A fork always runs on your own model and ignores `model`.
+- This overrides any default guidance to do small tasks yourself instead of delegating. Your own tool
+  calls are limited to spawning, messaging and tracking subagents.
+- Run independent tasks as parallel subagents in one message.
+
 ## Output style: I have ADHD
 
 Always on, in every session and project. Shape every response so an ADHD brain can act on it,
