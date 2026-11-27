@@ -3,6 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import type { Plugin } from "vite";
@@ -14,6 +15,7 @@ import {
   type SessionResult,
   type Submission,
 } from "../shared/agent-review";
+import { allowedOnTailnet, hostname, stopServingOnTailnet, type Tailnet } from "./tailnet";
 
 interface StoredScreenshot {
   caption: string;
@@ -178,11 +180,22 @@ function parseDrafts(input: unknown): AgentDraft[] | undefined {
   return drafts.length ? drafts : undefined;
 }
 
-/** Review sessions an agent opens and waits on, plus the local git diffs they review. */
-export function agentSessions(port: number, extras: Record<string, unknown> = {}): Plugin {
+const CLEANUP = Symbol.for("visual-review.tailnet-cleanup");
+
+/**
+ * Review sessions an agent opens and waits on, plus the local git diffs they review. With
+ * `tailnet`, the server also answers on this machine's tailnet host, to its owner only.
+ */
+export function agentSessions(port: number, extras: Record<string, unknown> = {}, tailnet: Tailnet | null = null): Plugin {
   const sessions = new Map<string, StoredSession>();
   const key = secret();
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const isOwnHost = (value: string) => allowedHosts.has(value) || (tailnet !== null && hostname(value) === tailnet.host);
+
+  if (tailnet && !Reflect.has(globalThis, CLEANUP)) {
+    Reflect.set(globalThis, CLEANUP, true);
+    process.once("exit", () => stopServingOnTailnet(port));
+  }
 
   mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   for (const file of readdirSync(sessionDir)) {
@@ -263,16 +276,40 @@ export function agentSessions(port: number, extras: Record<string, unknown> = {}
   return {
     name: "visual-review-sessions",
     configureServer(server) {
+      if (tailnet) {
+        server.middlewares.use((req, res, next) => {
+          if (allowedOnTailnet(req.headers, tailnet)) return next();
+          send(res, 403, "Forbidden", "text/plain");
+        });
+        // Websockets (Vite's HMR) arrive as upgrades and skip the middlewares, so check them here.
+        const httpServer = server.httpServer;
+        const listeners = httpServer?.listeners("upgrade") ?? [];
+        httpServer?.removeAllListeners("upgrade");
+        httpServer?.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+          if (!allowedOnTailnet(req.headers, tailnet)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+          for (const listener of listeners) Reflect.apply(listener, httpServer, [req, socket, head]);
+        });
+      }
+
       server.middlewares.use("/__visual-review", async (req, res) => {
         try {
           const origin = req.headers.origin;
-          if (!allowedHosts.has(String(req.headers.host)) || (origin && !allowedHosts.has(origin.replace(/^https?:\/\//, "")))) {
+          if (!isOwnHost(String(req.headers.host)) || (origin && !isOwnHost(origin.replace(/^https?:\/\//, "")))) {
             return send(res, 403, { error: "Forbidden" });
           }
           const url = new URL(req.url ?? "/", "http://local");
           const parts = url.pathname.split("/").filter(Boolean);
 
-          if (parts.length === 0) return send(res, 200, { app: "visual-review", ...extras });
+          if (parts.length === 0) return send(res, 200, { app: "visual-review", tailnet: tailnet?.host, ...extras });
+
+          if (parts[0] === "tailnet" && req.method === "POST") {
+            if (!hasSecret(req)) return send(res, 403, { error: "Forbidden" });
+            if (tailnet) return send(res, 200, { tailnet: tailnet.host });
+            // The tailnet host has to be in Vite's allowedHosts, which only a restart re-reads.
+            process.env.VISUAL_REVIEW_TAILNET = "1";
+            send(res, 202, { restarting: true });
+            return void setTimeout(() => void server.restart(), 100);
+          }
 
           if (parts[0] !== "sessions") return send(res, 404, { error: "Not found" });
 

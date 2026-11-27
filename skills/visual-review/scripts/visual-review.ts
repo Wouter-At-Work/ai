@@ -13,13 +13,15 @@
  *   visual-review.ts --screenshot <file>[::caption]  attach a screenshot; repeat for more
  *   visual-review.ts --comments <file.json>        draft comments for the reviewer (JSON array)
  *   visual-review.ts --no-wait      open the review without waiting for it
+ *   visual-review.ts --tailnet      also serve it on this machine's tailnet (HTTPS, owner only)
  *   visual-review.ts --list         the pull request list
- *   visual-review.ts --stop         stop the background server
+ *   visual-review.ts --stop         stop the background server (and its tailnet entry)
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { serveOnTailnet, stopServingOnTailnet, tailnetSelf, type Tailnet } from "../server/tailnet";
 
 const appDir = join(dirname(import.meta.path), "..");
 const configDir = process.env.VISUAL_REVIEW_CONFIG ?? join(homedir(), ".config", "visual-review");
@@ -75,17 +77,47 @@ async function findPrForBranch(workspace: string, repo: string, branch: string) 
   return body.values[0] ?? null;
 }
 
-async function isRunning(): Promise<boolean> {
+/** The running server's info, or null when no visual-review server answers on the port. */
+async function serverInfo(): Promise<{ tailnet?: string } | null> {
   try {
     const response = await fetch(`${base}/__visual-review`, { signal: AbortSignal.timeout(800) });
-    const body = (await response.json()) as { app?: string };
-    return body.app === "visual-review";
+    const body = (await response.json()) as { app?: string; tailnet?: string };
+    return body.app === "visual-review" ? body : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function ensureServer() {
+const isRunning = async () => (await serverInfo()) !== null;
+
+/**
+ * Starts the server unless it runs. With `tailnet`, also makes it answer on the tailnet host
+ * (a running server restarts itself for that) and serves it there; returns the tailnet URL.
+ */
+async function ensureServer(tailnet: Tailnet | null = null): Promise<string | null> {
+  await startServer(tailnet);
+  if (!tailnet) return null;
+  if ((await serverInfo())?.tailnet !== tailnet.host) {
+    const response = await fetch(`${base}/__visual-review/tailnet`, {
+      method: "POST",
+      headers: { "X-Visual-Review-Secret": readFileSync(secretFile, "utf8").trim() },
+    });
+    if (!response.ok) fail(`could not turn on tailnet access (${response.status}); see ${logFile}`);
+    console.log("visual-review: restarting the server for tailnet access; open reviews reload and keep their drafts");
+    await Bun.sleep(500);
+    for (let attempt = 0; (await serverInfo())?.tailnet !== tailnet.host; attempt++) {
+      if (attempt === 60) fail(`the server did not restart with tailnet access; see ${logFile}`);
+      await Bun.sleep(250);
+    }
+  }
+  try {
+    return serveOnTailnet(tailnet, port);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function startServer(tailnet: Tailnet | null) {
   if (await isRunning()) return;
   mkdirSync(stateDir, { recursive: true });
   if (!existsSync(join(appDir, "node_modules"))) {
@@ -98,7 +130,7 @@ async function ensureServer() {
     cwd: appDir,
     detached: true,
     stdio: ["ignore", log, log],
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), ...(tailnet ? { VISUAL_REVIEW_TAILNET: "1" } : {}) },
   });
   child.unref();
   if (child.pid) writeFileSync(pidFile, String(child.pid));
@@ -110,6 +142,7 @@ async function ensureServer() {
 }
 
 function stopServer() {
+  stopServingOnTailnet(port);
   if (!existsSync(pidFile)) return console.log("visual-review: no server started by this script");
   const pid = Number(readFileSync(pidFile, "utf8"));
   try {
@@ -143,6 +176,7 @@ function parseArgs(argv: string[]) {
     wait: true,
     list: false,
     stop: false,
+    tailnet: false,
     base: "",
     target: "",
     description: "",
@@ -155,6 +189,7 @@ function parseArgs(argv: string[]) {
     else if (arg === "--no-wait") flags.wait = false;
     else if (arg === "--list") flags.list = true;
     else if (arg === "--stop") flags.stop = true;
+    else if (arg === "--tailnet") flags.tailnet = true;
     else if (arg === "--base") flags.base = argv[++i] ?? "";
     else if (arg === "--description") flags.description = argv[++i] ?? "";
     else if (arg === "--comments") flags.comments = argv[++i] ?? "";
@@ -214,7 +249,7 @@ async function createSession(input: Record<string, unknown>) {
   return body.id;
 }
 
-async function waitForResult(id: string): Promise<string> {
+async function waitForResult(id: string, tailnet: Tailnet | null): Promise<string> {
   for (;;) {
     try {
       const response = await fetch(`${base}/__visual-review/sessions/${id}/result`, {
@@ -223,7 +258,7 @@ async function waitForResult(id: string): Promise<string> {
       if (response.status === 200) return ((await response.json()) as { markdown: string }).markdown;
       if (response.status === 404) fail("the review session disappeared");
     } catch {
-      await ensureServer();
+      await ensureServer(tailnet);
     }
     await Bun.sleep(1500);
   }
@@ -269,7 +304,15 @@ async function main() {
     }
   }
 
-  await ensureServer();
+  let tailnet: Tailnet | null = null;
+  if (flags.tailnet) {
+    try {
+      tailnet = tailnetSelf();
+    } catch (error) {
+      fail(`no tailnet access: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const tailnetBase = await ensureServer(tailnet);
 
   let id: string | null = null;
   if (session && (flags.wait || session.kind === "local")) {
@@ -288,10 +331,11 @@ async function main() {
   const target = `${base}/${path}`;
   openBrowser(target);
   console.log(`visual-review: opened ${summary}\n${target}`);
+  if (tailnetBase) console.log(`on the tailnet (only for ${tailnet?.login}): ${tailnetBase}/${path}`);
 
   if (!id || !flags.wait) return;
   console.log("visual-review: waiting for the review in the browser…\n");
-  console.log(await waitForResult(id));
+  console.log(await waitForResult(id, tailnet));
 }
 
 await main();

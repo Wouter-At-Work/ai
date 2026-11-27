@@ -45,7 +45,7 @@ The launcher works without Claude too:
 ```sh
 bun scripts/visual-review.ts [PR number | PR URL] [--local] [--base <ref>] [--no-wait]
                              [--description <file>] [--screenshot <file>::<caption> ...]
-                             [--comments <file>]
+                             [--comments <file>] [--tailnet]
 bun scripts/visual-review.ts --list | --stop
 ```
 
@@ -57,6 +57,30 @@ Review sessions live in `~/.cache/visual-review/sessions`. Creating one or
 reading its result needs the secret in `~/.cache/visual-review/secret`, and the
 server refuses requests whose `Host` or `Origin` is not its own address, so
 another web page cannot read your working tree through it.
+
+### Over the tailnet
+
+`--tailnet` opens the review from another device on your
+[Tailscale](https://tailscale.com) tailnet. The launcher runs `tailscale serve`
+(HTTPS, tailnet only, never Funnel) on the first free HTTPS port from 5390 up,
+leaves other serve entries alone, and prints the tailnet URL next to the local
+one. A running server restarts once to turn it on (sessions are on disk, open
+pages reload); it stays on until the server stops, which removes its serve
+entry again, as does `--stop`.
+
+Security, in short:
+
+- The server still binds to `127.0.0.1`. It accepts one extra host, this
+  machine's own tailnet name from `tailscale status --json`, and only in
+  tailnet mode.
+- Every request for that host (pages, API, the Bitbucket proxy, websockets)
+  must carry `Tailscale-User-Login` equal to this machine's owner, or gets a
+  403. `tailscale serve` sets that header and strips any copy the client sent;
+  tagged devices and Funnel get none
+  ([identity headers](https://tailscale.com/kb/1312/serve#identity-headers)).
+  So another user on the tailnet can neither read the diff nor send a review.
+- Local processes can still forge the header on `127.0.0.1`, as they can read
+  the working tree anyway.
 
 ## Setup
 

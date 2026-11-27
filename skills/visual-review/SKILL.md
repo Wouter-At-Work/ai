@@ -63,7 +63,7 @@ From the user's project directory, **always with `run_in_background: true`**
 or sleep):
 
 ```bash
-bun <skill-dir>/scripts/visual-review.ts [PR number | PR URL] [--local] [--base <ref>] \
+bun <skill-dir>/scripts/visual-review.ts [PR number | PR URL] [--local] [--base <ref>] [--tailnet] \
   --description <file> [--screenshot <file>::<caption> ...] [--comments <file>]
 ```
 
@@ -76,6 +76,12 @@ bun <skill-dir>/scripts/visual-review.ts [PR number | PR URL] [--local] [--base 
 - `--no-wait`: only open it (the user just wants to look). `--list`: the PR
   list. `--stop`: stop the background server (after changing credentials or
   updating this app).
+- `--tailnet`: only when the user says they are away from this machine or asks
+  for tailnet access. It also serves the review on this machine's Tailscale
+  tailnet over HTTPS, for the machine's owner only, and prints a second URL
+  (`on the tailnet …`). Give the user that URL. A running server restarts once
+  to turn it on; it stays on until `--stop`. If the launcher fails with a
+  Tailscale message, relay it; it names what the user must run.
 
 Pass through whatever the user named. Then tell the user in one line what
 opened (the launcher's first lines say), and wait for the notification.
@@ -115,4 +121,5 @@ the file's values, and never write a token into it.
 
 `bun` and `git` on the PATH. The first run installs the app's dependencies in
 this folder. The server listens on `127.0.0.1:5390`; its log is
-`~/.cache/visual-review/server.log`.
+`~/.cache/visual-review/server.log`. `--tailnet` also needs `tailscale`, logged
+in, with HTTPS certificates on.

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, loadEnv, type ProxyOptions } from "vite";
 import { agentSessions } from "./server/agent-sessions";
+import { tailnetSelf } from "./server/tailnet";
 
 const configDir =
   process.env.VISUAL_REVIEW_CONFIG ?? join(homedir(), ".config", "visual-review");
@@ -11,6 +12,8 @@ export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, configDir, ""), ...loadEnv(mode, process.cwd(), "") };
   const apiOrigin = env.BITBUCKET_API_URL || "https://api.bitbucket.org";
   const port = Number(env.PORT || 5390);
+  // Set by the launcher's --tailnet: also answer on this machine's tailnet host (owner only).
+  const tailnet = process.env.VISUAL_REVIEW_TAILNET ? tailnetSelf() : null;
 
   if (!env.BITBUCKET_EMAIL || !env.BITBUCKET_API_TOKEN) {
     console.warn(
@@ -45,7 +48,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), agentSessions(port, { configured: Boolean(env.BITBUCKET_API_TOKEN) })],
+    plugins: [react(), agentSessions(port, { configured: Boolean(env.BITBUCKET_API_TOKEN) }, tailnet)],
     define: {
       __BB_CONFIG__: JSON.stringify({
         workspace: env.BITBUCKET_WORKSPACE || "igne",
@@ -55,7 +58,13 @@ export default defineConfig(({ mode }) => {
           .filter(Boolean),
       }),
     },
-    server: { port, strictPort: true, host: "127.0.0.1", proxy: bitbucketProxy },
+    server: {
+      port,
+      strictPort: true,
+      host: "127.0.0.1",
+      allowedHosts: tailnet ? [tailnet.host] : [],
+      proxy: bitbucketProxy,
+    },
     preview: { port, strictPort: true, host: "127.0.0.1", proxy: bitbucketProxy },
   };
 });
