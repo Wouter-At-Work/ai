@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Links this repo's CLAUDE.md and skills into every Claude Code config dir and ~/.agents/skills.
+# Links this repo's AGENTS.md (as CLAUDE.md) and skills into every Claude Code config dir and ~/.agents/skills.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +33,7 @@ link_skills() {
 }
 
 for dir in "${dirs[@]}"; do
-  link "$repo/CLAUDE.md" "$dir/CLAUDE.md"
+  link "$repo/AGENTS.md" "$dir/CLAUDE.md"
   link_skills "$dir/skills"
 done
 

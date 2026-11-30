@@ -1,6 +1,6 @@
 # ai
 
-My personal Claude Code setup: global `CLAUDE.md` and skills.
+My personal Claude Code setup: global `AGENTS.md` and skills.
 
 ## Install
 
@@ -9,13 +9,13 @@ git clone <this repo> ~/ai
 ~/ai/install.sh
 ```
 
-`install.sh` symlinks `CLAUDE.md` and each folder in `skills/` into every Claude Code config directory:
+`install.sh` symlinks `AGENTS.md` (as `CLAUDE.md`) and each folder in `skills/` into every Claude Code config directory:
 `~/.claude`, `~/.claude-work` (the `claude-work` profile) if it exists, and `$CLAUDE_CONFIG_DIR` if set. It
 also links the skills into `~/.agents/skills` for other agents, and runs `bun install` in every skill that
 has a `bun.lock`. Any existing file or folder that isn't a symlink is moved to `~/.ai-backup/<timestamp>/`
 first. It is safe to run again at any time.
 
-Edits to an existing skill or to `CLAUDE.md` apply right away through the symlinks, so on another machine
+Edits to an existing skill or to `AGENTS.md` apply right away through the symlinks, so on another machine
 you only need `git pull`.
 
 ## Adding a skill

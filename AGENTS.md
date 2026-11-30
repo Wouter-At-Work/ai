@@ -10,6 +10,10 @@
   matter. No tests for trivial code, framework behaviour, or mocks of everything.
 - When a fix has no test, don't mention it or offer to add one. I'll ask if I want one.
 
+## UI and UX
+
+- For any UI or UX work, propose searching Mobbin (the `mobbin` MCP server) for real-app reference screens and flows first.
+
 ## Fable models: orchestrate, don't do the work
 
 Applies only when you are a Fable model (e.g. `claude-fable-5-2`). Other models ignore this section.
