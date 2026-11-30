@@ -1,3 +1,7 @@
+## Session start
+
+- At the start of every new session, run `git -C ~/ai fetch -q && git -C ~/ai status -sb | head -1`. If `~/ai` is behind `origin/main`, tell me in one line and offer to run `git -C ~/ai pull && ~/ai/install.sh`.
+
 ## Tests
 
 - Bug fixes get no new tests by default. Find the root cause, make the smallest fix,
