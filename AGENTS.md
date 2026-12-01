@@ -22,7 +22,7 @@
 
 - My own design workflow (the studio, skills `studio-*`) lives in `~/web/design`. Start it from any personal project; designs and decisions are saved there, not in the project.
 - Never use it in a repo that has its own design workflow (`~/web/igne-design`, a `.claude/skills/design-task`, or a `.design-workflow` file naming another one). Use that repo's workflow instead.
-- If `~/web/design` is missing on this device, say so in one line: clone it there, then run `~/ai/install.sh`.
+- If `~/web/design` is missing on this device, say so in one line: `gh repo clone Wouter-Missler/design ~/web/design`, then run `~/ai/install.sh`.
 
 ## Fable models: orchestrate, don't do the work
 

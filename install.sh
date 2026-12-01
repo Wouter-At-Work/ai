@@ -49,7 +49,7 @@ if [[ -d "$design/skills" ]]; then
     link "${skill%/}" "$HOME/.claude/skills/$(basename "$skill")"
   done
 else
-  echo "skipped studio-* skills: clone the design repo to $design, then run this again"
+  echo "skipped studio-* skills: run \"gh repo clone Wouter-Missler/design $design\", then run this again"
 fi
 
 # Skills that are Bun apps: install their dependencies
