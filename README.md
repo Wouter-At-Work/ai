@@ -41,7 +41,7 @@ Only my own skills live here. Third-party skills are installed separately and ar
 ### Design workflow (studio)
 
 The `studio-*` skills live in my design repo, not here: clone it to `~/web/design` (or set `DESIGN_REPO`), then run
-`install.sh`. They are linked into `~/.claude/skills` only, so the `claude-work` profile never loads them. Without
+`install.sh`. They are linked into every Claude config dir, so they work on either subscription; each skill refuses to run in a repo that has its own design workflow. Without
 the repo, `install.sh` skips them with a one-line hint. `AGENTS.md` holds the rule that keeps the studio out of repos
 with their own design workflow.
 

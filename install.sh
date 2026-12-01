@@ -40,13 +40,16 @@ done
 # Shared skills dir read by other agents (Codex, skills CLI)
 link_skills "$HOME/.agents/skills"
 
-# Personal design workflow: the studio-* skills live in ~/web/design. Personal profile only, so the
-# work profile (claude-work) and other agents never see them.
+# Personal design workflow: the studio-* skills live in ~/web/design and are linked into every Claude
+# config dir, because both subscriptions are used for both kinds of work. The skills themselves refuse
+# to run in a repo that has its own design workflow (bin/studio-resolve in the design repo).
 design="${DESIGN_REPO:-$HOME/web/design}"
 if [[ -d "$design/skills" ]]; then
-  for skill in "$design"/skills/studio-*/; do
-    [[ -d "$skill" ]] || continue
-    link "${skill%/}" "$HOME/.claude/skills/$(basename "$skill")"
+  for dir in "${dirs[@]}"; do
+    for skill in "$design"/skills/studio-*/; do
+      [[ -d "$skill" ]] || continue
+      link "${skill%/}" "$dir/skills/$(basename "$skill")"
+    done
   done
 else
   echo "skipped studio-* skills: run \"gh repo clone Wouter-Missler/design $design\", then run this again"
