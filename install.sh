@@ -40,6 +40,18 @@ done
 # Shared skills dir read by other agents (Codex, skills CLI)
 link_skills "$HOME/.agents/skills"
 
+# Personal design workflow: the studio-* skills live in ~/web/design. Personal profile only, so the
+# work profile (claude-work) and other agents never see them.
+design="${DESIGN_REPO:-$HOME/web/design}"
+if [[ -d "$design/skills" ]]; then
+  for skill in "$design"/skills/studio-*/; do
+    [[ -d "$skill" ]] || continue
+    link "${skill%/}" "$HOME/.claude/skills/$(basename "$skill")"
+  done
+else
+  echo "skipped studio-* skills: clone the design repo to $design, then run this again"
+fi
+
 # Skills that are Bun apps: install their dependencies
 if command -v bun >/dev/null; then
   for skill in "$repo"/skills/*/; do

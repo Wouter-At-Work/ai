@@ -38,6 +38,13 @@ Only my own skills live here. Third-party skills are installed separately and ar
 - `visual-walkthrough`: the agent walks me through a design or prototype on a flow canvas; I annotate the
   screens and send the feedback back. See its README.
 
+### Design workflow (studio)
+
+The `studio-*` skills live in my design repo, not here: clone it to `~/web/design` (or set `DESIGN_REPO`), then run
+`install.sh`. They are linked into `~/.claude/skills` only, so the `claude-work` profile never loads them. Without
+the repo, `install.sh` skips them with a one-line hint. `AGENTS.md` holds the rule that keeps the studio out of repos
+with their own design workflow.
+
 ### Setup on a new machine
 
 - Both skills need `bun`; `visual-review` also needs `git`. `install.sh` installs their dependencies.
