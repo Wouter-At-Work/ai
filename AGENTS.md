@@ -14,6 +14,12 @@
   matter. No tests for trivial code, framework behaviour, or mocks of everything.
 - When a fix has no test, don't mention it or offer to add one. I'll ask if I want one.
 
+## Tickets
+
+- When I mention a ticket, a ticket key (like `WW-767`) or a sprint, also look in ProjectProject, not only in Jira or GitHub. Use its MCP server if it is connected, otherwise the `pp` CLI if it is installed (`command -v pp`; run `pp guide` first).
+- If you don't know which project a key belongs to, run `pp projects list` and match the key's prefix.
+- Use the `write-ticket` skill whenever you write or rewrite a ticket.
+
 ## UI and UX
 
 - For any UI or UX work, propose searching Mobbin (the `mobbin` MCP server) for real-app reference screens and flows first.

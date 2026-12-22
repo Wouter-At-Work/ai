@@ -37,6 +37,8 @@ Only my own skills live here. Third-party skills are installed separately and ar
 - `visual-review`: merged in from the old `bb-review` repo, with its history. See its README.
 - `visual-walkthrough`: the agent walks me through a design or prototype on a flow canvas; I annotate the
   screens and send the feedback back. See its README.
+- `write-ticket`: keeps tickets short: a 1 to 3 sentence summary, a few acceptance criteria, and optional
+  technical notes and test steps with before/after screenshots.
 
 ### Design workflow (studio)
 
@@ -47,7 +49,7 @@ with their own design workflow.
 
 ### Setup on a new machine
 
-- Both skills need `bun`; `visual-review` also needs `git`. `install.sh` installs their dependencies.
+- The two `visual-*` skills need `bun`; `visual-review` also needs `git`. `install.sh` installs their dependencies.
 - `visual-review` PR reviews need `~/.config/visual-review/.env` (see its `.env.example`). Local reviews
   work without it. `visual-walkthrough` needs no configuration.
 - The Exposure font is licensed, so it's gitignored. Both UIs use an installed Exposure VAR first.
