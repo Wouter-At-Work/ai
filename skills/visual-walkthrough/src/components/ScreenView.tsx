@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { letter, type Feedback, type Mark, type Question, type Response } from "../../shared/walkthrough";
 import { imageUrl, type View } from "../lib/api";
 import { ICONS } from "../lib/dot-icons";
-import type { Size } from "../lib/layout";
+import { throughDecisions, type Size } from "../lib/layout";
 import { Markdown } from "../lib/markdown";
 import { Composer, type Kind } from "./Composer";
 import { DotIcon } from "./DotIcon";
@@ -29,6 +29,7 @@ interface ScreenViewProps {
   onEdit(id: string, body: string): void;
   onRemove(id: string): void;
   onGo(screenId: string): void;
+  onClose(): void;
 }
 
 /** One screen: the screenshot to comment on, and beside it the agent's description, notes and your feedback. */
@@ -47,6 +48,7 @@ export function ScreenView({
   onEdit,
   onRemove,
   onGo,
+  onClose,
 }: ScreenViewProps) {
   const screen = session.screens[index];
   const [tool, setTool] = useState<Tool>("comment");
@@ -90,45 +92,22 @@ export function ScreenView({
   if (!screen) return null;
   const notes = screen.annotations ?? [];
   const title = (id: string) => session.screens.find((other) => other.id === id)?.title ?? id;
-  const outgoing = session.links.filter((link) => link.from === screen.id);
-  const incoming = session.links.filter((link) => link.to === screen.id);
+  const outgoing = throughDecisions(session, screen.id, "from");
+  const incoming = throughDecisions(session, screen.id, "to");
   const previous = session.screens[index - 1];
   const next = session.screens[index + 1];
 
   return (
     <div className="screen-view">
       <section className="stage-frame">
-        <div className="stage-bar">
-          {open && (
-            <div className="segmented small" role="group" aria-label="Annotation tool">
-              <button type="button" aria-pressed={tool === "comment"} onClick={() => setTool("comment")} title="Click for a pin, drag for a region (c)">
-                <DotIcon icon={ICONS.target} />
-                Point or area
-              </button>
-              <button type="button" aria-pressed={tool === "draw"} onClick={() => setTool("draw")} title="Draw around something (d)">
-                <DotIcon icon={ICONS.pencil} />
-                Draw
-              </button>
-            </div>
-          )}
-          <span className="label stage-hint">
-            {open
-              ? tool === "comment"
-                ? "Click to pin a comment · drag to mark an area"
-                : "Draw around what you mean"
-              : "Read only"}
-          </span>
-          <span className="spacer" />
-          {notes.length > 0 && (
-            <button type="button" className="button small" aria-pressed={showNotes} onClick={() => setShowNotes(!showNotes)}>
-              {showNotes ? "Hide agent notes" : "Show agent notes"}
-            </button>
-          )}
-          <button type="button" className="button small" onClick={() => setFit(!fit)} title="Fit the whole screen, or use the full width">
-            {fit ? "Full width" : "Fit screen"}
-          </button>
-        </div>
-        <div className="stage-scroll">
+        <div
+          className="stage-scroll"
+          onClick={(event) => {
+            // A click beside the screenshot goes back to the flow, unless something typed would be lost.
+            const typed = [...document.querySelectorAll<HTMLTextAreaElement>(".walk-detail textarea")].some((area) => area.value.trim());
+            if (event.target === event.currentTarget && !typed) onClose();
+          }}
+        >
           <Stage
             src={imageUrl(session, index)}
             size={size}
@@ -145,12 +124,41 @@ export function ScreenView({
             onAsk={(mark, body) => onAsk({ mark, body })}
           />
         </div>
+        <div className="stage-bar">
+          <button type="button" className="quiet" disabled={!previous} onClick={() => previous && onGo(previous.id)} title="Previous step (←)">
+            <DotIcon icon={ICONS.arrowLeft} />
+            Prev
+          </button>
+          <div className="stage-tools">
+            {open && (
+              <>
+                <button type="button" className="quiet" aria-pressed={tool === "comment"} onClick={() => setTool("comment")} title="Click for a pin, drag for an area (c)">
+                  <DotIcon icon={ICONS.target} />
+                  Point or area
+                </button>
+                <button type="button" className="quiet" aria-pressed={tool === "draw"} onClick={() => setTool("draw")} title="Draw around something (d)">
+                  <DotIcon icon={ICONS.pencil} />
+                  Draw
+                </button>
+              </>
+            )}
+            {notes.length > 0 && (
+              <button type="button" className="quiet" aria-pressed={showNotes} onClick={() => setShowNotes(!showNotes)} title="Show or hide the agent's notes on the screenshot">
+                Notes
+              </button>
+            )}
+            <button type="button" className="quiet" onClick={() => setFit(!fit)} title="Fit the whole screen, or use the full width">
+              {fit ? "Full width" : "Fit screen"}
+            </button>
+          </div>
+          <button type="button" className="quiet" disabled={!next} onClick={() => next && onGo(next.id)} title="Next step (→)">
+            Next
+            <DotIcon icon={ICONS.arrowRight} />
+          </button>
+        </div>
       </section>
 
       <aside className="screen-panel" ref={panel}>
-        <span className="label">
-          Step {index + 1} of {session.screens.length}
-        </span>
         <h1>
           {screen.title}
           {screen.state && <span className="tag">{screen.state}</span>}
@@ -217,7 +225,7 @@ export function ScreenView({
                     <DotIcon icon={ICONS.arrowRight} />
                     <span>
                       {title(link.to)}
-                      {link.label && <span className="label"> · {link.label}</span>}
+                      {link.label && <span className="flow-link-label">{link.label}</span>}
                     </span>
                   </button>
                 </li>
@@ -228,7 +236,7 @@ export function ScreenView({
                     <DotIcon icon={ICONS.arrowLeft} />
                     <span>
                       from {title(link.from)}
-                      {link.label && <span className="label"> · {link.label}</span>}
+                      {link.label && <span className="flow-link-label">{link.label}</span>}
                     </span>
                   </button>
                 </li>
@@ -321,16 +329,6 @@ export function ScreenView({
 
         <EarlierRounds rounds={earlier} responses={responses} />
 
-        <div className="panel-nav">
-          <button type="button" className="button" disabled={!previous} onClick={() => previous && onGo(previous.id)} title="Previous step (←)">
-            <DotIcon icon={ICONS.arrowLeft} />
-            Previous
-          </button>
-          <button type="button" className="button primary" disabled={!next} onClick={() => next && onGo(next.id)} title="Next step (→)">
-            Next
-            <DotIcon icon={ICONS.arrowRight} />
-          </button>
-        </div>
         {!next && open && (
           <p className="muted small panel-end">Last step. Send your feedback with the button at the top right.</p>
         )}

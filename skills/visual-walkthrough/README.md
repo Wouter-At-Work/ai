@@ -3,19 +3,26 @@
 A local UI in which an agent walks you through a design or prototype it made, and
 you give feedback by annotating the screens.
 
-- **Flow**: every screen and state is a card on an infinite canvas
+- **Flow**: the main path is a row of cards on an infinite canvas
   ([React Flow](https://reactflow.dev), laid out with dagre), joined by arrows
-  labelled with the action that leads there. Arrows always enter a card on the
-  left and leave on the right; a link that loops back ends in a faded ghost of
-  the screen it returns to. Pan, zoom, drag cards around.
-- **Screen**: one screenshot at a time with the agent's description and its
-  lettered notes (A, B, C…) pinned to the picture.
+  labelled with the action that leads there and routed around the cards.
+  Decisions sit between them, failures are red, and a screen's side states
+  (empty, error…) are folded under it until you open them. A large flow opens
+  at a readable size on its first screens, with a minimap for the rest. Arrows
+  always enter a card on the left and leave on the right; a link that loops back
+  ends in a faded ghost of the screen it returns to. The canvas has the whole
+  window. Pan, zoom, drag cards around; coming back from a screen leaves it as it
+  was.
+- **Screen**: click a card and its screenshot grows out of the canvas, with the
+  outline of all steps on the left and the agent's description and notes on the
+  right. The notes are lettered (A, B, C…) and pinned to the picture. **← Flow**,
+  `Esc` or a click beside the screenshot goes back.
 - **Annotate**: click for a pin, drag for a region, or draw around something.
   Each mark takes feedback or a question. You can also comment on one of the
   agent's notes or on the whole screen.
 - **Ask now**: a question can go to the agent right away. Its answer shows up
   under the question (the page checks every 3 seconds while you wait), and you
-  can ask a follow-up in the same thread. The step list marks screens with
+  can ask a follow-up in the same thread. The outline marks screens with
   open (bold) and answered questions.
 - **Rounds**: **Send round N** lists everything you wrote per screen, takes an
   overall comment, and hands it to the agent as Markdown, with copies of the
@@ -27,7 +34,8 @@ you give feedback by annotating the screens.
 - Your comments, questions and viewed steps are kept on the server, so a reload
   or another browser loses nothing.
 - Keys: `←` / `→` (or `k` / `j`) previous / next step, `Enter` open the screen,
-  `Esc` back to the flow, `f` switch view, `c` / `d` point-or-area / draw,
+  `Esc` back to the flow, `f` switch view, `0` whole flow, `1` 100%, `+` / `-` zoom,
+  `c` / `d` point-or-area / draw,
   `Ctrl/⌘+Enter` saves a comment.
 
 ## As a Claude Code skill
@@ -69,5 +77,8 @@ server only answers requests whose `Host` and `Origin` are its own address.
   `exposure-*.woff2` into `src/fonts/`. Without either the UI falls back to Georgia.
 - Positions are fractions of the screenshot (0–1), so they hold at any zoom and
   for 2× screenshots.
+- The folded states, decisions, red failures and the readable opening size are
+  ideas from [ui-journey-review](https://github.com/OffloopHQ/ui-journey-review)
+  (MIT); no code was copied.
 - `VISUAL_WALKTHROUGH_PORT` overrides the port (default 5391).
 - Sessions from before rounds existed are ignored.

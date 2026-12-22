@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { morph } from "./morph";
 
 export interface Route {
   sessionId: string | null;
@@ -15,13 +16,30 @@ export function parseRoute(hash: string): Route {
   return { sessionId: sessionId || null, mode: mode === "screen" ? "screen" : "flow", screenId: screenId || null };
 }
 
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Goes to a screen, on the canvas or opened. Between the two, the screenshot grows or shrinks into place. */
 export function navigate(sessionId: string, mode: Route["mode"], screenId: string) {
-  window.location.hash = `#/${sessionId}/${mode}/${screenId}`;
+  const apply = () => {
+    window.history.pushState(null, "", `#/${sessionId}/${mode}/${screenId}`);
+    notify();
+  };
+  if (parseRoute(window.location.hash).mode === mode) apply();
+  else morph(screenId, mode, apply);
 }
 
 const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  window.addEventListener("popstate", listener);
   window.addEventListener("hashchange", listener);
-  return () => window.removeEventListener("hashchange", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener("hashchange", listener);
+  };
 };
 
 export function useRoute(): Route {

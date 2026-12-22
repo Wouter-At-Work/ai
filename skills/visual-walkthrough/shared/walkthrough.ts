@@ -18,15 +18,26 @@ export interface Screen {
   description?: string;
   /** Short label for a variant of a screen: "empty", "error", "logged out"… */
   state?: string;
+  /** The screen this is a side state of. Its card stays folded away under that screen's card. */
+  parent?: string;
   /** Where the live prototype of this screen can be opened. */
   url?: string;
   annotations?: AgentNote[];
 }
 
+/** A point where the flow splits on a condition: "Signed in?". It has no screenshot. */
+export interface Decision {
+  id: string;
+  title: string;
+}
+
+/** A way from one screen or decision to another. */
 export interface Link {
   from: string;
   to: string;
   label?: string;
+  /** "error" for a failure or a refusal; drawn in red. */
+  tone?: "error";
 }
 
 /** The agent's answer, in a later round, to one piece of feedback. */
@@ -66,6 +77,8 @@ export interface Round {
   title: string;
   description?: string;
   screens: Screen[];
+  /** Missing in rounds from before decisions existed. */
+  decisions?: Decision[];
   links: Link[];
   /** The agent's answers to feedback from earlier rounds. */
   responses: Response[];

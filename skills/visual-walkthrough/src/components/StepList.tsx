@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { View } from "../lib/api";
 import { ICONS } from "../lib/dot-icons";
-import { Markdown } from "../lib/markdown";
 import { DotIcon } from "./DotIcon";
 
 interface StepListProps {
@@ -14,33 +13,25 @@ interface StepListProps {
   onSelect(screenId: string): void;
 }
 
-/** The walkthrough in order: every screen as a step, with what you have seen and commented on. */
+/** The outline beside an opened screen: every step in order, with side states indented and what you commented on. */
 export function StepList({ session, currentId, viewed, counts, asked, onSelect }: StepListProps) {
   const list = useRef<HTMLUListElement>(null);
-  const seen = session.screens.filter((screen) => viewed.has(screen.id)).length;
 
   useEffect(() => {
-    list.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector(".active")?.scrollIntoView({ block: "center" });
   }, [currentId]);
 
   return (
-    <nav className="step-list">
-      {session.description && <Markdown text={session.description} className="step-intro" />}
-      <div className="step-list-header">
-        <span>
-          Steps<span className="count">{seen} / {session.screens.length} viewed</span>
-        </span>
-      </div>
-      <progress value={seen} max={session.screens.length} />
+    <nav className="step-list" aria-label="Steps">
       <ul ref={list}>
-        {session.screens.map((screen, index) => (
-          <li key={screen.id}>
+        {session.screens.map((screen) => (
+          <li key={screen.id} className={screen.parent ? "step-side" : undefined}>
             <button
               type="button"
               className={`step-item${screen.id === currentId ? " active" : ""}${viewed.has(screen.id) ? " viewed" : ""}`}
+              aria-current={screen.id === currentId ? "step" : undefined}
               onClick={() => onSelect(screen.id)}
             >
-              <span className="step-number">{index + 1}</span>
               <span className="step-name">
                 <span className="step-title">{screen.title}</span>
                 {screen.state && <span className="step-state">{screen.state}</span>}
@@ -63,9 +54,6 @@ export function StepList({ session, currentId, viewed, counts, asked, onSelect }
           </li>
         ))}
       </ul>
-      <p className="shortcuts">
-        <kbd>←</kbd> <kbd>→</kbd> step · <kbd>Enter</kbd> open · <kbd>f</kbd> flow · <kbd>c</kbd> <kbd>d</kbd> tools
-      </p>
     </nav>
   );
 }

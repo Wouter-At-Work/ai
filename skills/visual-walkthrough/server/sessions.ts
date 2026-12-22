@@ -9,6 +9,7 @@ import {
   formatFeedback,
   formatQuestions,
   type AgentNote,
+  type Decision,
   type Feedback,
   type Link,
   type Mark,
@@ -84,6 +85,21 @@ function parseNotes(input: unknown, where: string): AgentNote[] | undefined {
   });
 }
 
+/** Checks which screens are side states of another, and puts them right after that screen. */
+function statesAfterParents(raw: Record<string, unknown>[]): Record<string, unknown>[] {
+  const byId = new Map(raw.map((screen) => [screen?.id, screen]));
+  raw.forEach((screen, index) => {
+    if (screen?.parent === undefined) return;
+    const at = `Screen ${index + 1} ("${String(screen.id)}")`;
+    const parent = byId.get(screen.parent);
+    if (!parent || parent === screen) throw new Error(`${at}: parent "${String(screen.parent)}" is not the id of another screen`);
+    if (parent.parent !== undefined) throw new Error(`${at}: parent "${String(screen.parent)}" is itself a state; use its parent`);
+  });
+  return raw
+    .filter((screen) => screen?.parent === undefined)
+    .flatMap((screen) => [screen, ...raw.filter((other) => other?.parent !== undefined && other.parent === screen?.id)]);
+}
+
 /**
  * Checks the walkthrough the launcher sent and writes its screenshots next to the sessions.
  * @param earlier the session's rounds before this one, whose feedback the responses answer
@@ -97,7 +113,7 @@ function parseRound(input: Record<string, unknown>, sessionId: string, number: n
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const ids = new Set<string>();
   const images: StoredRound["images"] = [];
-  const screens = rawScreens.map((raw: Record<string, unknown>, index): Screen => {
+  const screens = statesAfterParents(rawScreens).map((raw, index): Screen => {
     const where = `Screen ${index + 1}`;
     if (typeof raw?.id !== "string" || !ID.test(raw.id)) {
       throw new Error(`${where}: id must be letters, digits, "-" or "_"`);
@@ -118,9 +134,21 @@ function parseRound(input: Record<string, unknown>, sessionId: string, number: n
       title: text(raw.title) ?? raw.id,
       description: text(raw.description),
       state: text(raw.state),
+      parent: text(raw.parent),
       url: typeof raw.url === "string" && /^https?:\/\//i.test(raw.url) ? raw.url : undefined,
       annotations: parseNotes(raw.annotations, `${where} ("${raw.id}")`),
     };
+  });
+
+  const rawDecisions = input.decisions ?? [];
+  if (!Array.isArray(rawDecisions)) throw new Error("decisions must be an array");
+  const decisions = rawDecisions.map((raw: Record<string, unknown>, index): Decision => {
+    const at = `Decision ${index + 1}`;
+    if (typeof raw?.id !== "string" || !ID.test(raw.id)) throw new Error(`${at}: id must be letters, digits, "-" or "_"`);
+    if (ids.has(raw.id)) throw new Error(`${at}: duplicate id "${raw.id}"`);
+    if (!text(raw.title)) throw new Error(`${at} ("${raw.id}") has no title`);
+    ids.add(raw.id);
+    return { id: raw.id, title: String(raw.title) };
   });
 
   const rawLinks = input.links ?? [];
@@ -128,10 +156,11 @@ function parseRound(input: Record<string, unknown>, sessionId: string, number: n
   const links = rawLinks.map((raw: Record<string, unknown>, index): Link => {
     for (const end of ["from", "to"] as const) {
       if (typeof raw?.[end] !== "string" || !ids.has(raw[end])) {
-        throw new Error(`Link ${index + 1}: "${end}" is not the id of a screen`);
+        throw new Error(`Link ${index + 1}: "${end}" is not the id of a screen or decision`);
       }
     }
-    return { from: raw.from as string, to: raw.to as string, label: text(raw.label) };
+    if (raw.tone !== undefined && raw.tone !== "error") throw new Error(`Link ${index + 1}: tone can only be "error"`);
+    return { from: raw.from as string, to: raw.to as string, label: text(raw.label), ...(raw.tone ? { tone: "error" as const } : {}) };
   });
 
   const feedbackIds = new Set(earlier.flatMap((round) => round.feedback.map((item) => item.id)));
@@ -154,6 +183,7 @@ function parseRound(input: Record<string, unknown>, sessionId: string, number: n
     title: text(input.title) ?? "Walkthrough",
     description: text(input.description),
     screens,
+    decisions,
     links,
     responses,
     feedback: [],

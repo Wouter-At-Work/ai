@@ -34,7 +34,7 @@
 }
 
 :root {
-  --bg-canvas: #ffffff;
+  --bg-canvas: #fdfdfd;
   --bg-subtle: #fafafa;
   --bg-surface: #ffffff;
   --bg-chrome: #f0f0f0;
@@ -49,7 +49,6 @@
   --text-inverse: #fafafa;
   --border-default: #e5e5e5;
   --ring: rgb(0 0 0 / 0.06);
-  --dot: #e2e2e2;
 
   --accent-red: #d7312e;
   --accent-yellow: #ffb700;
@@ -61,10 +60,16 @@
   --shadow-floating:
     0 0 0 1px var(--ring), 0 12px 32px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.06);
 
+  /* Outlines for focus and the current card */
+  --focus: #6b97ff;
+  --line: rgb(0 0 0 / 0.12);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "Exposure", Georgia, serif;
   --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
   --spring: cubic-bezier(0.34, 1.4, 0.5, 1);
-  --header-h: 66px;
+  --header-h: 48px;
 
   color-scheme: light;
 }
@@ -86,7 +91,7 @@
     --text-inverse: #171717;
     --border-default: #262626;
     --ring: rgb(255 255 255 / 0.06);
-    --dot: #222222;
+    --line: rgb(255 255 255 / 0.14);
     --accent-blue: #5b82d6;
     --accent-green: #2aa866;
     color-scheme: dark;
@@ -102,7 +107,7 @@ body {
   margin: 0;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font: 15px/1.5 var(--font-serif);
+  font: 14px/1.5 var(--font-ui);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -335,8 +340,8 @@ kbd {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-tertiary);
-  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
@@ -405,6 +410,7 @@ kbd {
 }
 
 .wordmark {
+  font-family: var(--font-serif);
   margin-bottom: 12px;
   color: var(--text-strong);
   font-size: 19px;
@@ -414,9 +420,9 @@ kbd {
 
 .section-title {
   margin: 28px 0 10px;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .markdown > :first-child {
@@ -446,165 +452,180 @@ kbd {
   font-size: 13px;
 }
 
-/* Layout: header, the steps on the left, the canvas or one screen beside them */
+/* Layout: one quiet line on top, the canvas everywhere else, an opened screen over it */
 
-.walk-layout {
-  display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
-  grid-template-rows: var(--header-h) minmax(0, 1fr);
+.walk {
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
 }
 
-.review-header {
+.walk-header {
   display: flex;
-  grid-column: 1 / -1;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 0 16px;
+  gap: 12px;
+  height: var(--header-h);
+  padding: 0 10px 0 20px;
+  font-size: 13px;
 }
 
-.review-title {
-  flex: 1;
-  min-width: 0;
-  margin-left: 12px;
-}
-
-.review-title h1 {
+.walk-header h1 {
   overflow: hidden;
   color: var(--text-strong);
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.review-title > .label {
-  display: block;
+.walk-header > .quiet:first-child {
+  margin-left: -10px;
+}
+
+.walk-status {
   overflow: hidden;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.walk-main {
-  min-width: 0;
-  min-height: 0;
-  padding: 0 8px 8px 0;
+.rounds {
+  display: flex;
 }
 
-/* Steps */
+.walk-header .button {
+  height: 32px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* A control that is only text until you point at it */
+.quiet {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.quiet:hover:not(:disabled) {
+  background: var(--bg-chrome);
+  color: var(--text-strong);
+}
+
+.quiet[aria-pressed="true"] {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.quiet:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.walk-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.walk-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* The opened screen covers the canvas, which stays mounted under it as you left it */
+.walk-detail {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 340px;
+  background: var(--bg-canvas);
+}
+
+/* The outline of the steps */
 
 .step-list {
   display: flex;
-  flex-direction: column;
   min-height: 0;
-}
-
-.step-intro {
-  max-height: 30vh;
-  margin: 4px 18px 8px 28px;
-  overflow-y: auto;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.step-list-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 12px 18px 10px 28px;
-  color: var(--text-strong);
-}
-
-.step-list progress {
-  appearance: none;
-  flex: none;
-  width: calc(100% - 46px);
-  height: 3px;
-  margin: 0 18px 12px 28px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 2px;
-  background: var(--bg-chrome);
-}
-
-.step-list progress::-webkit-progress-bar {
-  background: var(--bg-chrome);
-}
-
-.step-list progress::-webkit-progress-value {
-  background: var(--accent-green);
-}
-
-.step-list progress::-moz-progress-bar {
-  background: var(--accent-green);
+  animation: from-left 320ms var(--ease) both;
+  mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
 }
 
 .step-list ul {
   flex: 1;
   margin: 0;
-  padding: 0 10px 0 18px;
+  /* Room to bring the first and the last step to the middle */
+  padding: 38vh 12px 38vh 20px;
   overflow-y: auto;
   list-style: none;
+  scrollbar-width: none;
+}
+
+.step-side {
+  padding-left: 18px;
 }
 
 .step-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  min-height: 28px;
+  padding: 3px 8px 3px 0;
   border: 0;
   border-radius: 6px;
   background: none;
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease;
+  transition: color 150ms ease;
 }
 
-.step-item:hover,
-.step-item.active {
-  background: var(--bg-chrome);
+.step-item.viewed {
+  color: var(--text-tertiary);
+}
+
+.step-item:hover {
+  color: var(--text-strong);
 }
 
 .step-item.active {
   color: var(--text-strong);
-}
-
-.step-item.viewed:not(.active) .step-name {
-  opacity: 0.5;
-}
-
-.step-number {
-  display: inline-grid;
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--bg-chrome-hover);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  place-items: center;
-}
-
-.active > .step-number,
-.current .step-number {
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .step-name {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  line-height: 1.3;
 }
 
 .step-title,
@@ -616,60 +637,63 @@ kbd {
 
 .step-state {
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-weight: 400;
+}
+
+.step-number {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .comment-count.mine {
   color: var(--accent-red);
 }
 
-.shortcuts {
-  margin: 0;
-  padding: 12px 18px 16px 28px;
-  color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 2;
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+::view-transition-group(screenshot) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
 }
 
 /* The flow canvas */
 
 .flow-frame {
+  position: relative;
   height: 100%;
-  overflow: hidden;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  box-shadow: inset 0 0 0 1px var(--ring);
+  background: var(--bg-canvas);
 }
 
 .flow-frame .react-flow {
   --xy-background-color: transparent;
-  --xy-edge-stroke: color-mix(in oklab, var(--text-tertiary) 55%, transparent);
+  --xy-edge-stroke: color-mix(in oklab, var(--text-tertiary) 75%, transparent);
   --xy-edge-stroke-width: 1;
   --xy-edge-label-color: var(--text-tertiary);
   --xy-edge-label-background-color: var(--bg-subtle);
-  --xy-controls-button-background-color: var(--bg-chrome);
-  --xy-controls-button-background-color-hover: var(--bg-chrome-hover);
-  --xy-controls-button-color: var(--text-secondary);
-  --xy-controls-button-border-color: transparent;
-  --xy-controls-box-shadow: none;
   --xy-attribution-background-color: transparent;
-  font-family: var(--font-serif);
-}
-
-.flow-frame .react-flow__controls {
-  overflow: hidden;
-  border-radius: 6px;
+  font-family: var(--font-ui);
 }
 
 .flow-frame .react-flow__attribution a {
   color: var(--text-tertiary);
-}
-
-.flow-frame .react-flow__edge-text {
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .flow-frame .react-flow__edge.active .react-flow__edge-path {
@@ -677,8 +701,103 @@ kbd {
   stroke-width: 1.25;
 }
 
-.flow-frame .react-flow__edge.active .react-flow__edge-text {
-  fill: var(--text-strong);
+.flow-frame .react-flow__edge.error .react-flow__edge-path {
+  stroke: var(--accent-red);
+}
+
+.flow-frame .react-flow__edge {
+  transition: opacity 150ms ease;
+}
+
+.flow-frame .react-flow__edge.faded,
+.flow-label.faded {
+  opacity: 0.32;
+}
+
+.flow-frame .react-flow__minimap {
+  margin: 0 0 20px 20px;
+  --xy-minimap-background-color: var(--bg-surface);
+  --xy-minimap-mask-background-color: color-mix(in oklab, var(--bg-chrome) 70%, transparent);
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: var(--shadow-raised);
+}
+
+.flow-label {
+  position: absolute;
+  /* Above the lines of the current card, which are raised to 1 */
+  z-index: 2;
+  max-width: 150px;
+  padding: 2px 7px;
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.flow-zoom {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.flow-zoom button {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.flow-zoom button:hover {
+  color: var(--text-strong);
+}
+
+.flow-zoom-value {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-intro {
+  display: grid;
+  height: 100%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  align-content: center;
+}
+
+.flow-intro .markdown {
+  padding: 16px 4px;
+  border-block: 1px solid var(--line);
+}
+
+.flow-label.in-tray {
+  background: var(--bg-inset);
+}
+
+.flow-label.active {
+  color: var(--text-strong);
+}
+
+.flow-label.error {
+  color: var(--accent-red);
 }
 
 .flow-frame .react-flow__handle {
@@ -691,152 +810,252 @@ kbd {
 }
 
 .flow-card {
+  position: relative;
   width: 100%;
-  padding: 6px 6px 0;
-  border-radius: 12px;
-  background: var(--bg-chrome);
   cursor: pointer;
-  transition:
-    box-shadow 160ms ease,
-    transform 300ms var(--spring);
 }
 
-.flow-card:hover {
-  transform: scale(1.015);
-}
-
-.flow-card.current {
-  box-shadow:
-    0 0 0 2px var(--bg-inverse),
-    0 12px 32px rgb(0 0 0 / 0.12);
-}
-
-/* A ghost stands in for a screen that a looping link returns to */
-.flow-card.ghost {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--border-default);
-  color: var(--text-tertiary);
-}
-
-.flow-card.ghost.current {
-  box-shadow: inset 0 0 0 2px var(--bg-inverse);
-}
-
-.flow-card.ghost img {
-  opacity: 0.45;
-  filter: grayscale(1);
-}
-
-.flow-card.ghost .flow-card-caption {
-  height: 36px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.flow-card img {
-  display: block;
-  width: 100%;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  object-fit: cover;
-  object-position: top;
-}
-
+/* 48px in total, the caption height the layout reserves */
 .flow-card-caption {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
-  padding: 0 4px;
+  height: 40px;
+  margin-bottom: 8px;
   color: var(--text-strong);
-  font-size: 14px;
+}
+
+.flow-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .flow-card-name {
   overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.flow-card-caption .tag {
-  flex: none;
-  height: 18px;
-  margin: 0;
+.flow-card-state {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-card > img {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-raised);
+  object-fit: cover;
+  object-position: top;
+  transition: box-shadow 160ms ease;
+}
+
+.flow-card > img.phone {
+  border-radius: 22px;
+}
+
+.flow-card:hover > img {
+  box-shadow: var(--shadow-floating);
+}
+
+.flow-card.current > img {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.flow-states {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.flow-states:hover {
   background: var(--bg-chrome-hover);
 }
 
-/* One screen: the screenshot in a chrome frame, the notes beside it */
+.flow-exit {
+  display: block;
+  height: 22px;
+  overflow: hidden;
+  padding-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-exit.error {
+  color: var(--accent-red);
+}
+
+.flow-tray {
+  position: relative;
+  height: 100%;
+  border-radius: 24px;
+  background: var(--bg-inset);
+}
+
+.flow-tray .link-button {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+}
+
+.flow-decision {
+  position: relative;
+  display: grid;
+  height: 100%;
+  padding: 0 22px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+  place-items: center;
+}
+
+.flow-decision svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.flow-decision path {
+  fill: var(--bg-surface);
+  stroke: var(--line);
+}
+
+.flow-decision span {
+  position: relative;
+}
+
+/* A ghost stands in for a screen that a looping link returns to */
+.flow-ghost {
+  height: 100%;
+  padding: 6px 6px 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px var(--border-default);
+  cursor: pointer;
+}
+
+.flow-ghost:has(> .flow-ghost-caption:nth-child(3)) {
+  padding: 0 6px;
+  cursor: default;
+}
+
+.flow-ghost.current {
+  box-shadow: inset 0 0 0 2px var(--bg-inverse);
+}
+
+.flow-ghost img {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  object-fit: cover;
+  object-position: top;
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.flow-ghost-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* One screen: the screenshot, its controls under it, the notes beside it */
 
 .screen-view {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 8px;
-  height: 100%;
+  display: contents;
 }
 
 .stage-frame {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  padding: 0 6px 6px;
-  border-radius: 12px;
-  background: var(--bg-chrome);
 }
 
 .stage-bar {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  height: 44px;
+  justify-content: center;
+  gap: 14px;
+  height: 64px;
+  padding-bottom: 12px;
+}
+
+.stage-tools {
+  display: flex;
+  align-items: center;
+  height: 36px;
   padding: 0 2px;
-}
-
-.stage-bar .segmented {
-  background: var(--bg-chrome-hover);
-}
-
-.stage-bar .button.small {
-  background: var(--bg-chrome-hover);
-}
-
-.stage-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-raised);
 }
 
 .stage-scroll {
   display: grid;
   flex: 1;
   min-height: 0;
-  padding: 28px;
+  padding: 20px 28px;
   overflow: auto;
-  border-radius: 6px;
-  background: var(--bg-subtle);
   container-type: size;
   justify-items: center;
-  align-content: start;
+  align-content: safe center;
 }
 
 .stage {
   position: relative;
   width: min(100%, calc(var(--w) * 1px));
-  border-radius: 4px;
+  border-radius: 12px;
   box-shadow: var(--shadow-raised);
 }
 
 /* Fit: as wide as the height of the frame allows, so the whole screen shows */
 .stage.fit {
-  width: min(100%, calc(var(--w) * 1px), calc((100cqh - 56px) * var(--w) / var(--h)));
+  width: min(100%, calc(var(--w) * 1px), calc((100cqh - 40px) * var(--w) / var(--h)));
 }
 
 .stage img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 4px;
+  border-radius: 12px;
   user-select: none;
 }
 
@@ -994,8 +1213,9 @@ kbd {
 
 .screen-panel {
   min-height: 0;
-  padding: 10px 16px 24px 12px;
+  padding: 20px 20px 32px 8px;
   overflow-y: auto;
+  animation: from-right 320ms var(--ease) both;
 }
 
 .screen-panel h1 {
@@ -1005,6 +1225,7 @@ kbd {
   gap: 8px;
   margin: 2px 0 10px;
   color: var(--text-strong);
+  font-family: var(--font-serif);
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -1018,7 +1239,7 @@ kbd {
 }
 
 .screen-description {
-  font-size: 15.5px;
+  font-size: 14px;
 }
 
 .open-live {
@@ -1113,6 +1334,13 @@ kbd {
   color: var(--text-secondary);
 }
 
+.flow-link-label {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .panel-end {
   margin: 12px 0 0;
   color: var(--text-tertiary);
@@ -1120,12 +1348,6 @@ kbd {
 
 .marker {
   scroll-margin: 80px;
-}
-
-.panel-nav {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 28px;
 }
 
 /* Composer and the send dialog */
@@ -1283,31 +1505,22 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
   }
 }
 
 @media (max-width: 1000px) {
-  .walk-layout {
+  .walk-detail {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .review-header {
-    flex-wrap: wrap;
-    padding: 10px 16px;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
   }
 
   .step-list {
     display: none;
   }
 
-  .walk-main {
-    padding: 0 8px 8px;
-  }
-
-  .screen-view {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  .screen-panel {
+    padding-left: 20px;
   }
 }

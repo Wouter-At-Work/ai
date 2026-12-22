@@ -239,46 +239,39 @@ function Walkthrough({ route, sessionId }: { route: Route; sessionId: string }) 
           ? `Round ${view.number} sent. The agent's next round appears here.`
           : null;
 
+  const opened = route.mode === "screen";
+  const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;
+  const toFlow = () => navigate(sessionId, "flow", current.id);
+
   return (
-    <div className="walk-layout">
-      <header className="review-header">
-        <div className="review-title">
-          <h1>{session.title}</h1>
-          <span className="label">
-            {rounds.length > 1 && `Round ${view.number} of ${rounds.length} · `}
-            {screens.length} screen{screens.length === 1 ? "" : "s"} · {view.links.length} link
-            {view.links.length === 1 ? "" : "s"}
-            {status && ` · ${status}`}
-          </span>
-        </div>
+    <div className="walk">
+      <header className="walk-header">
+        {opened && (
+          <button type="button" className="quiet" onClick={toFlow} title="Back to the flow (Esc)">
+            <DotIcon icon={ICONS.arrowLeft} />
+            Flow
+          </button>
+        )}
+        <h1>{session.title}</h1>
+        <span className="walk-status">
+          {status ?? (opened ? `${index + 1} of ${screens.length}` : `${count(screens.length, "screen")} · ${viewed.size} viewed`)}
+        </span>
+        <span className="spacer" />
         {rounds.length > 1 && (
-          <div className="segmented small" role="group" aria-label="Round">
+          <div className="rounds" role="group" aria-label="Round">
             {rounds.map((other) => (
               <button
                 key={other.number}
                 type="button"
+                className="quiet"
                 aria-pressed={other.number === view.number}
                 onClick={() => setRoundNumber(other === latest ? null : other.number)}
-                title={`Round ${other.number}`}
               >
                 Round {other.number}
               </button>
             ))}
           </div>
         )}
-        <div className="segmented" role="group" aria-label="View">
-          <button type="button" aria-pressed={route.mode === "flow"} onClick={() => navigate(sessionId, "flow", current.id)}>
-            <DotIcon icon={ICONS.flow} />
-            Flow
-          </button>
-          <button type="button" aria-pressed={route.mode === "screen"} onClick={() => navigate(sessionId, "screen", current.id)}>
-            <DotIcon icon={ICONS.screen} />
-            Screen
-          </button>
-        </div>
-        <span className="chip-label">
-          {index + 1} / {screens.length}
-        </span>
         <SendDialog
           session={view}
           status={session.status}
@@ -289,48 +282,53 @@ function Walkthrough({ route, sessionId }: { route: Route; sessionId: string }) 
         />
       </header>
 
-      <StepList
-        session={view}
-        currentId={current.id}
-        viewed={viewed}
-        counts={counts}
-        asked={asked}
-        onSelect={(screenId) => navigate(sessionId, route.mode, screenId)}
-      />
-
-      <main className="walk-main">
-        {route.mode === "flow" ? (
+      <div className="walk-body">
+        <main className="walk-canvas" inert={opened}>
           <FlowCanvas
             key={`${view.number}:${view.uploadedAt}`}
             session={view}
             sizes={sizes}
             currentId={current.id}
+            focused={route.screenId !== null}
+            active={!opened}
             viewed={viewed}
             counts={counts}
             onOpen={(screenId) => navigate(sessionId, "screen", screenId)}
           />
-        ) : (
-          <ScreenView
-            session={view}
-            index={index}
-            size={sizes[current.id] ?? { w: 1200, h: 800 }}
-            feedback={feedback.filter((item) => item.screenId === current.id)}
-            questions={view.questions.filter((question) => question.screenId === current.id)}
-            earlier={earlier}
-            responses={responses}
-            open={open}
-            onAdd={(input) => add(current.id, input)}
-            onAsk={ask}
-            onFollowUp={async (questionId, body) => {
-              await followUp(sessionId, questionId, body);
-              await reload();
-            }}
-            onEdit={(id, body) => mine.setFeedback((items) => items.map((item) => (item.id === id ? { ...item, body } : item)))}
-            onRemove={(id) => mine.setFeedback((items) => items.filter((item) => item.id !== id))}
-            onGo={(screenId) => navigate(sessionId, "screen", screenId)}
-          />
+        </main>
+        {opened && (
+          <div className="walk-detail">
+            <StepList
+              session={view}
+              currentId={current.id}
+              viewed={viewed}
+              counts={counts}
+              asked={asked}
+              onSelect={(screenId) => navigate(sessionId, "screen", screenId)}
+            />
+            <ScreenView
+              session={view}
+              index={index}
+              size={sizes[current.id] ?? { w: 1200, h: 800 }}
+              feedback={feedback.filter((item) => item.screenId === current.id)}
+              questions={view.questions.filter((question) => question.screenId === current.id)}
+              earlier={earlier}
+              responses={responses}
+              open={open}
+              onAdd={(input) => add(current.id, input)}
+              onAsk={ask}
+              onFollowUp={async (questionId, body) => {
+                await followUp(sessionId, questionId, body);
+                await reload();
+              }}
+              onEdit={(id, body) => mine.setFeedback((items) => items.map((item) => (item.id === id ? { ...item, body } : item)))}
+              onRemove={(id) => mine.setFeedback((items) => items.filter((item) => item.id !== id))}
+              onGo={(screenId) => navigate(sessionId, "screen", screenId)}
+              onClose={toFlow}
+            />
+          </div>
         )}
-      </main>
+      </div>
     </div>
   );
 }

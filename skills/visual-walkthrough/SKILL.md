@@ -10,7 +10,8 @@ one screenshot per screen; the launcher opens it in the user's browser and
 **waits**: for questions the user asks right away, or for the round they send.
 It prints them as Markdown and exits.
 
-The user sees the flow as a tree of screens on a canvas, opens each screen to
+The user sees the flow on a canvas: the main path from left to right, the
+decisions in it, and each screen's side states folded under it. They open each screen to
 read your description and notes, and comments on the screenshot itself: a pin,
 a region, or a freehand drawing, each with feedback or a question. A question
 can be asked right away and you answer it while they keep going.
@@ -19,14 +20,22 @@ A walkthrough is **iterative**: one session, many rounds. "Send" ends a round;
 you make changes and upload the next round to the same session. The session
 ends only when the user presses **Send and finish** (done).
 
-## 1. Capture the screens
+## 1. Map the flow, then capture it
+
+Start with the shortest complete path from entry to result: that is the main
+path. Then add a branch only where the behaviour really differs: a permission,
+no data, loading, an error, cancelling, a retry. Every action you show needs
+an outcome: a screen it leads to, or a note that says you did not check it.
 
 One image (png, jpg, webp or gif) per screen **and per state worth discussing**:
 empty, loading, error, logged out, a modal open, mobile width. A state is its
 own screen with a `state` label. Capture them with whatever you have: the `run`
-skill, browser tools, Playwright. For a design that is not built yet, render
-each screen to an image first. Save them next to the JSON file in your
-scratchpad.
+skill, browser tools, Playwright. Capture the real thing: never redraw a
+screen, and never show one state's picture as another. For a design that is not
+built yet, render each screen to an image first and say in the walkthrough's
+`description` that it is not built. If you could not reach a state, say which
+one and why instead of leaving it out. Save the images next to the JSON file in
+your scratchpad.
 
 Capture the whole screen as the user would see it. Use a full-page screenshot
 only when what is below the fold matters.
@@ -49,10 +58,22 @@ only when what is below the fold matters.
         { "x": 0.82, "y": 0.9, "body": "The only primary action on the page." }
       ]
     },
-    { "id": "cart-empty", "title": "Cart", "state": "empty", "image": "cart-empty.png" }
+    { "id": "cart-empty", "title": "Cart", "state": "empty", "parent": "cart", "image": "cart-empty.png" },
+    { "id": "sign-in", "title": "Sign in", "image": "sign-in.png" },
+    { "id": "pay", "title": "Payment", "image": "pay.png" },
+    { "id": "pay-declined", "title": "Payment", "state": "card declined", "parent": "pay", "image": "pay-declined.png" }
+  ],
+  "decisions": [
+    { "id": "signed-in", "title": "Signed in?" }
   ],
   "links": [
-    { "from": "cart", "to": "cart-empty", "label": "Remove the last item" }
+    { "from": "cart", "to": "cart-empty", "label": "Remove the last item" },
+    { "from": "cart", "to": "signed-in", "label": "Checkout" },
+    { "from": "signed-in", "to": "sign-in", "label": "No" },
+    { "from": "signed-in", "to": "pay", "label": "Yes" },
+    { "from": "sign-in", "to": "pay", "label": "Continue" },
+    { "from": "pay", "to": "pay-declined", "label": "Card declined", "tone": "error" },
+    { "from": "pay-declined", "to": "pay", "label": "Try again" }
   ]
 }
 ```
@@ -61,6 +82,12 @@ only when what is below the fold matters.
   walkthrough: step 1, step 2… `id` is letters, digits, `-` and `_`; `image` is
   relative to the JSON file. `state` and `url` (the live screen, http/https)
   are optional.
+- **`parent`**: the id of the screen this is a side state of (empty, loading,
+  error, a modal). It is folded under that screen's card, so the main path stays
+  readable. Leave it out for screens on the main path. A state cannot have
+  states of its own. States are numbered right after their parent.
+- **`decisions`**: a condition that splits the flow, as a short question. It has
+  no image. Only add one when the same action leads to different screens.
 - **`description`** per screen: say what the user cannot see in the picture.
   The purpose, the decision, the behaviour, the open question. Two to five
   sentences; Markdown works.
@@ -73,14 +100,19 @@ only when what is below the fold matters.
   screen is plenty.
 - **`links`**: how the user gets from one screen or state to another, with the
   action as `label` ("Tap Checkout", "Card declined", "Retry"). The canvas is
-  laid out from these, left to right, so link every screen. A link that loops
-  back to an earlier screen is fine: it ends in a faded "ghost" of that screen
-  instead of an arrow running backwards.
+  laid out from these, left to right, so link every screen and decision. Set
+  `"tone": "error"` only for a failure or a refusal; a normal "No" is not one.
+  A link that loops back to an earlier screen is fine: it ends in a faded
+  "ghost" of that screen instead of an arrow running backwards. A link out of a
+  side state is written under its card.
 - **`responses`** (next rounds only): your answer to each piece of feedback
   from the last round, by the id printed with it:
   `{ "feedbackId": "aa11bb22", "body": "Changed: …", "status": "done" }`.
   `status` is `done`, `wontfix` (say why) or `question` (ask back). The user
   sees them under their comments.
+
+Before you open it, look at every image yourself: it must show the state its
+title says, at a readable size, with no private data that should not be there.
 
 ## 3. Run it
 
