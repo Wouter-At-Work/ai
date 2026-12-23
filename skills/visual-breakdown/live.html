@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <title>The component by itself</title>
+    <style>
+      html { scrollbar-gutter: auto !important; }
+      html, body { height: 100%; margin: 0; overflow: hidden; background: transparent !important; }
+      #live { height: 100%; display: grid; place-items: center; }
+      .bd-commenting * { pointer-events: auto !important; }
+      .bd-turning * { transition: none !important; }
+    </style>
+  </head>
+  <body>
+    <div id="live"></div>
+    <script>globalThis.process ??= { env: {}, cwd: () => '/' }</script>
+    <script type="module" src="/src/app/live.tsx"></script>
+  </body>
+</html>

@@ -34,6 +34,8 @@ If a skill is missing in one profile only, check that its link exists in that pr
 
 Only my own skills live here. Third-party skills are installed separately and aren't tracked.
 
+- `visual-breakdown`: takes a real React component apart on a canvas in the browser. Change its values, comment on it
+  (a background agent turns that into versions) and save the result in the code. See its README.
 - `visual-review`: merged in from the old `bb-review` repo, with its history. See its README.
 - `visual-walkthrough`: the agent walks me through a design or prototype on a flow canvas; I annotate the
   screens and send the feedback back. See its README.
@@ -49,9 +51,10 @@ with their own design workflow.
 
 ### Setup on a new machine
 
-- The two `visual-*` skills need `bun`; `visual-review` also needs `git`. `install.sh` installs their dependencies.
+- The `visual-*` skills need `bun`; `visual-review` and `visual-breakdown` also need `git` (2.43 or newer for the
+  second). `install.sh` installs their dependencies.
 - `visual-review` PR reviews need `~/.config/visual-review/.env` (see its `.env.example`). Local reviews
-  work without it. `visual-walkthrough` needs no configuration.
-- The Exposure font is licensed, so it's gitignored. Both UIs use an installed Exposure VAR first.
+  work without it. `visual-walkthrough` and `visual-breakdown` need no configuration.
+- The Exposure font is licensed, so it's gitignored. Review and walkthrough use an installed Exposure VAR first.
   Without it, copy `exposure-*.woff2` from `creative-portfolio/src/app/(frontend)/fonts/` into
   `skills/visual-review/src/fonts/` and `skills/visual-walkthrough/src/fonts/` (create the folders) by hand.
